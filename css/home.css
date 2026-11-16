@@ -46,6 +46,14 @@ body {
     margin-bottom: 3rem;
 }
 
+/* 站标（旧 JOINMAP 站徽的图标部分，仅取图标） */
+.site-logo {
+    display: block;
+    height: 72px;
+    width: auto;
+    margin: 0 auto 1rem;
+}
+
 h1 {
     font-size: 2.5rem;
     font-weight: 600;
@@ -166,6 +174,10 @@ h1 {
 
     h1 {
         font-size: 1.8rem;
+    }
+
+    .site-logo {
+        height: 56px;
     }
 
     .subtitle {
