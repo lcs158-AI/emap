@@ -59,6 +59,7 @@
             <button id="layerMainBtn" class="action-btn" data-title="图层工具">🗂️</button>
             <div id="layerDropdown" class="dropdown-menu" style="display: none;">
                 <button id="loadGeoJsonBtn" class="dropdown-btn" data-title="打开本地图层">📂 打开本地图层</button>
+                <button id="loadXlcBtn" class="dropdown-btn" data-title="加载本地瓦片">☁️ 加载本地瓦片</button>
                 <button id="toggleLayerPanelBtn" class="dropdown-btn" data-title="图层管理">📋 图层管理</button>
             </div>
         </div>
@@ -566,7 +567,7 @@
     <script src="js/utils.js"></script>
     
     <!-- 地图核心 - 必须在依赖地图的脚本之前加载 -->
-    <script src="js/map.js?v=20261128a"></script>
+    <script src="js/map.js?v=20261130a"></script>
     <!-- 小刘 Agent 地图桥 -->
     <script src="js/xiaoliu_bridge.js"></script>
     <!-- 手机遥控（socket.io + 宿主编排） -->
@@ -580,6 +581,8 @@
     <script src="js/feature_form.js?v=20261023"></script>
     <!-- 本地图层编辑功能 -->
     <script src="js/layer_editor.js?v=20261115d"></script>
+    <!-- 小刘本地云：栅格 XYZ 与矢量 MVT 瓦片 -->
+    <script src="js/xiaoliucloud.js?v=20261130b"></script>
     
     <script src="js/config.js"></script>
     <script src="js/user.js"></script>

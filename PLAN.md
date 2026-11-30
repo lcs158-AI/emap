@@ -392,6 +392,8 @@ games 中继 -> 扩展 /map 命名空间 -> js/map_remote.js（电脑端）
 - 本地矢量数据自动标签：新增 `detectLabelField` / `bindLocalLayerLabel` / `localLabelText`，GeoJSON/KML/GML（含 KMZ、手机推送）导入后按 `name → Name → NAME → 名称 → 地名 → 标题 → title → Title → label` 顺序识别标签字段，点/线/面均显示文字，点击与悬浮弹窗读取 `feature.layer.labelField`；同步写入 `item.labelField` 与 `item.style.labelField`。顺带修复 `loadLocalGML` 引用未定义 `fileInfo` 导致的导入报错，并纠正其回退文件格式（`.kmz/kml` → `.gml`）；`js/map.js` 升级为 `?v=20261127c`，`AIsea.html` 仍为 3.13。
 - 图层顺序调整（仅电脑端）：`createLayerControl` 两组列表统一“顶层在上”，每行新增 `▲` 上移一层 / `▼` 下移一层，组内交换数组元素并交换图层在 `map.getLayers()` 中的位置（其他图层与悬浮测量/标记/激光不动，边界按钮置灰）；同时把 `window.dynamicLayers.reverse()` 改为副本反转、修正配置图层移除/编辑使用反转下标的问题；仅前端变更，`js/map.js` 升级为 `?v=20261127d`，`AIsea.html` 仍为 3.13，中继保持 3.0.0。
 - 手机端改用常规图层面板并双向同步：删除镜像自定义面板，手机直接使用 `#layerControl`；面板行数据来自电脑端广播（宿主稳定 id），显隐、组内 `▲`/`▼` 调序、标注开关、缩放、移除经 `layers` 指令下发电脑端，电脑端本地操作后也会广播（`layerSeq` 版本号 + 应用静默）；手机端隐藏字段/样式编辑与“可编辑”勾选，移除前二次确认。`/api/map/info` 新增 `config` 白名单参数并透传到扫码地址，使手机加载同一份配置图层。中继 3.0.0 -> 3.1.0，`AIsea.html` 3.13 -> 3.14，静态资源统一 `?v=20261128a`。
+- 小刘本地云瓦片接入：新增 `js/xiaoliucloud.js`、`data/xlc_demo.json` 与 `docs/xlc接入说明.md`，支持本机 8010 的栅格 XYZ / 矢量 MVT、URL 与配置加载、图层显隐调序、图斑属性点选及高亮；`map.js` 仅增加 XLC 配置分支、加载顺序衔接和点击优先分支，升级为 `?v=20261130a`，`AIsea.html` 保持 3.14；tile-server 仅新增 CORS 中间件，不改出瓦逻辑。
+- 小刘本地云页面内叠加：`js/xiaoliucloud.js` 新增“加载本地瓦片”对话框（图层工具菜单进入），读取 `/api/layers` 列出名称、类型、缩放与要素数，勾选后原地 `add()` 叠加，不刷新页面、不重置视图与已加载图层；已加载图层禁用并标注，可选“加载后定位到图层范围”（默认关闭），服务不可用时对话框内提示启动命令；脚本升级为 `?v=20261130b`，同步 README 与接入说明。
 
 ## 7. 执行顺序
 

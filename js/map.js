@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿//================== 地图初始化 ====================
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿//================== 地图初始化 ====================
 // 触摸检测
 const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
 document.body.classList.add(isTouchDevice ? 'touch' : 'no-touch');
@@ -1736,6 +1736,15 @@ async function loadLayersFromConfig(configUrl) {
         const response = await fetch(configUrl);
         if (!response.ok) throw new Error(`配置文件加载失败: ${response.status}`);
         const config = await response.json();
+
+        // 小刘本地云基址仅写入独立存储，不影响 config.js 的 API_BASE_URL
+        if (config.xlc_base) {
+            try {
+                localStorage.setItem('xlc_base', String(config.xlc_base).replace(/\/+$/, ''));
+            } catch (err) {
+                console.warn('无法保存小刘本地云基址:', err);
+            }
+        }
         
 
         // 获取配置文件的基准路径
@@ -1769,6 +1778,19 @@ async function loadLayersFromConfig(configUrl) {
         // 加载所有图层到临时数组
         for (let i = 0; i < config.layers.length; i++) {
             const layerConfig = config.layers[i];
+
+            // 新增类型分支：本地云瓦片与 GeoJSON 共用末尾的图层装配流程
+            if (layerConfig.type === 'xlc') {
+                if (!window.XLC || !layerConfig.id) continue;
+                if (loadingProgress) {
+                    loadingProgress.textContent = `加载图层 ${i + 1}/${config.layers.length}: ${layerConfig.name || layerConfig.id}`;
+                }
+                const xlcMeta = await window.XLC.meta(layerConfig.id);
+                const xlcItem = xlcMeta ? window.XLC.makeItem(xlcMeta, layerConfig) : null;
+                if (xlcItem) layersToAdd.push(xlcItem);
+                continue;
+            }
+
             if (!layerConfig.geojson_path) continue;
 
             // 更新加载进度
@@ -2576,8 +2598,9 @@ function getConfigUrlFromParams() {
 const configUrl = getConfigUrlFromParams();
 console.log('最终配置文件 URL:', configUrl);
 if (configUrl) {
-    loadLayersFromConfig(configUrl);
+    window.mapConfigReady = loadLayersFromConfig(configUrl);
 } else {
+    window.mapConfigReady = Promise.resolve();
     console.log('未指定配置文件，跳过图层加载。使用 ?config=xxx.json 参数指定配置文件');
 }
 console.log('地图加载完成');
@@ -8976,6 +8999,11 @@ function initCitySearch() {
             if (worldCupFeature) return;
         }
         
+        // 本地云 MVT 由 XLC 显示完整属性表；未命中时继续原有点击逻辑
+        if (window.XLC && typeof window.XLC.handleClick === 'function' && window.XLC.handleClick(evt)) {
+            return;
+        }
+
         const feature = map.forEachFeatureAtPixel(evt.pixel, f => f, {
             layerFilter: (layer) => layer !== footprintGenLayer
         });

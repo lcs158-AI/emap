@@ -1,0 +1,25 @@
+{
+  "xlc_base": "http://127.0.0.1:8010",
+  "map_center": [115.58, 23.0],
+  "camera_altitude_km": 60,
+  "layers": [
+    {
+      "type": "xlc",
+      "id": "yh20261120",
+      "name": "用海图斑（本地云）",
+      "visible": true,
+      "style": {
+        "fill": "#1464ff",
+        "fillOpacity": 0.2,
+        "stroke": "#0b3fa8",
+        "strokeWidth": 1.5
+      }
+    },
+    {
+      "type": "xlc",
+      "id": "S2B_JSW_20260927_cog",
+      "name": "甲石围影像（本地云）",
+      "visible": true
+    }
+  ]
+}

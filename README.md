@@ -41,7 +41,8 @@ emap/
 ├── css/                  # 公共样式（home / map / jsoncanvas 等）
 ├── js/                   # 公共脚本（config / utils / map / sea_use_data 等）
 ├── geojson/              # 公共地理数据（全国/台湾/日本/世界）
-├── data/                 # 公共 JSON 数据（含 sea_use 示例数据）
+├── data/                 # 公共 JSON 数据（含 sea_use 示例与 xlc_demo.json）
+├── docs/                 # 接入说明（含小刘本地云）
 ├── pics/                 # 公共图片资源
 └── libs/                 # 公共第三方库
 ```
@@ -65,6 +66,7 @@ emap/
 - **多源底图**：天地图、ESRI 影像（根据是否位于 `lzywhy.com` 域名自动切换）
 - **地理数据加载**：支持 `.geojson` / `.json` / `.kml` / `.kmz` / `.gml` 上传
 - **图层管理**：动态图层增删、显隐、编辑（`js/layer_editor.js` + `js/feature_form.js`）；列表按“顶层在上”展示，每行可用 `▲` / `▼` 在组内上移/下移调整叠放顺序（本地与配置图层不跨组混排）；本地导入的 GeoJSON/KML/GML（含手机推送）会自动识别 `name` / `名称` / `地名` / `标题` / `title` / `label` 等字段作为标注字段，点/线/面显示文字，悬浮与点击弹窗显示标签信息
+- **小刘本地云瓦片**：通过 `js/xiaoliucloud.js` 调用本机 `127.0.0.1:8010` 的栅格 XYZ 与矢量 MVT 瓦片，支持图层显隐/调序、图斑属性点选与高亮；可在“图层工具 → 加载本地瓦片”中勾选叠加（不刷新、不丢当前状态），也可用 `?xlc_layers=id1,id2`、`?xlc=1` 或 `?config=data/xlc_demo.json` 加载，详见 `docs/xlc接入说明.md`
 - **测量与潮汐**：地图测量、实时潮汐曲线
 - **手机遥控**：电脑端打开 `AIsea.html` → 左侧缩放按钮下方的 📱 →「手机扫码遥控」，二维码统一指向镜像页 `AIsea.html?mirror=1`（原 `mapctl/` 入口停用）
   - **场景 1 · 电脑未登录**：手机扫码后仅激光笔，颜色由后端按手机随机分配，可多台同时接入；每台都需手机发起、电脑端逐台允许/拒绝
