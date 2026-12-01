@@ -5,14 +5,17 @@
 (function () {
     'use strict';
 
-    const DEFAULT_BASE = 'http://127.0.0.1:8010';
+    // 服务地址统一由 data/tiles.json 提供，便于切换本机或局域网部署
+    const TILES_CONFIG_URL = 'data/tiles.json';
     const REQUEST_TIMEOUT = 3000;
     const state = {
         popup: null,
         highlight: null,
         selectionSerial: 0,
         serviceWarned: false,
-        catalogPromise: null
+        catalogPromise: null,
+        baseUrl: '',
+        basePromise: null
     };
 
     function normalizeBase(value) {
@@ -20,28 +23,41 @@
     }
 
     function base() {
-        const param = new URLSearchParams(window.location.search).get('xlc');
-        if (param && /^https?:\/\//i.test(param)) return normalizeBase(param);
-        try {
-            const saved = localStorage.getItem('xlc_base');
-            if (saved) return normalizeBase(saved);
-        } catch (err) {
-            // 浏览器禁用存储时使用默认地址
-        }
-        return DEFAULT_BASE;
+        return state.baseUrl;
+    }
+
+    async function ensureBase() {
+        if (state.basePromise) return state.basePromise;
+        state.basePromise = fetch(TILES_CONFIG_URL, { cache: 'no-store' })
+            .then((response) => {
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                return response.json();
+            })
+            .then((config) => {
+                state.baseUrl = normalizeBase(config && (config.base || config.url));
+                return state.baseUrl;
+            })
+            .catch((err) => {
+                state.baseUrl = '';
+                warnService(err);
+                return '';
+            });
+        return state.basePromise;
     }
 
     function warnService(err) {
         if (state.serviceWarned) return;
         state.serviceWarned = true;
-        console.warn(`[XLC] 本地云服务暂不可用（${base()}），已跳过本次加载`, err);
+        console.warn('[XLC] 本地瓦片服务暂不可用，已跳过本次加载', err);
     }
 
     async function fetchJson(path, timeout = REQUEST_TIMEOUT) {
+        const serviceBase = await ensureBase();
+        if (!serviceBase) throw new Error('tiles.json 未配置有效地址');
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), timeout);
         try {
-            const response = await fetch(`${base()}${path}`, { signal: controller.signal });
+            const response = await fetch(`${serviceBase}${path}`, { signal: controller.signal });
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             return await response.json();
         } finally {
@@ -463,7 +479,7 @@
 
         const sub = document.createElement('div');
         sub.className = 'xlc-sub';
-        sub.textContent = `服务地址：${base()}`;
+        sub.textContent = '正在连接本地瓦片服务…';
 
         const list = document.createElement('div');
         list.className = 'xlc-list';
@@ -502,6 +518,7 @@
         state.dialogElement = mask;
         state.dialogList = list;
         state.dialogMessage = message;
+        state.dialogSub = sub;
         state.dialogLoadBtn = loadBtn;
 
         const closeDialog = () => { mask.style.display = 'none'; };
@@ -606,21 +623,20 @@
     async function refreshDialogList() {
         const list = state.dialogList;
         const message = state.dialogMessage;
+        const sub = state.dialogSub;
         if (!list) return;
         message.style.display = 'none';
         list.textContent = '正在读取图层清单…';
+        if (sub) sub.textContent = '正在连接本地瓦片服务…';
         const layers = await refreshCatalog();
         if (!layers.length) {
             list.innerHTML = '';
             message.style.display = 'block';
-            message.innerHTML = '';
-            const title = document.createElement('div');
-            title.textContent = `无法连接本地瓦片服务（${base()}），请先启动 8010 服务后点“刷新清单”。`;
-            const command = document.createElement('code');
-            command.textContent = 'cd D:\\AIapp\\xiaoliuclouds\\tile-server; .\\.venv\\Scripts\\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8010';
-            message.append(title, command);
+            message.textContent = '未启动本地瓦片服务，请启动后点“刷新清单”。';
+            if (sub) sub.textContent = '未连接本地瓦片服务';
             return;
         }
+        if (sub) sub.textContent = `共 ${layers.length} 个图层可用`;
         renderDialogRows(layers);
     }
 

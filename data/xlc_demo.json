@@ -1,5 +1,4 @@
 {
-  "xlc_base": "http://127.0.0.1:8010",
   "map_center": [115.58, 23.0],
   "camera_altitude_km": 60,
   "layers": [
@@ -18,7 +17,7 @@
     {
       "type": "xlc",
       "id": "S2B_JSW_20260927_cog",
-      "name": "甲石围影像（本地云）",
+      "name": "碣石湾影像（本地云）",
       "visible": true
     }
   ]
