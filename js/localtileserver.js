@@ -23,9 +23,9 @@
         panel: null,
         listEl: null,
         datesCache: {},       // base -> dates[]
-        extLayer: null,
-        baseHidden: null,
-        extDate: {}
+        layers: {},           // service.id -> ol.layer.Tile（已加载的瓦片层）
+        atDate: {},           // service.id -> 已加载的时相（xlc-ext）
+        extDate: {}           // service.id -> 时相下拉框当前值
     };
 
     const EXAMPLE_TEXT = `{
@@ -38,8 +38,9 @@
     { "id": "lan-xyz", "name": "局域网影像直连", "type": "xyz",
       "url": "http://<lan-ip>:<port>/.../{z}/{x}/{y}?srid=3857&date=<date>",
       "minZoom": 7, "maxZoom": 20, "group": "局域网" },
-    { "id": "osm", "name": "OSM 公网底图", "type": "xyz",
-      "url": "https://tile.openstreetmap.org/{z}/{x}/{y}.png", "maxZoom": 19, "group": "公网" }
+    { "id": "esri-street", "name": "Esri 路网底图", "type": "xyz",
+      "url": "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+      "maxZoom": 19, "group": "公网" }
   ]
 }`;
 
@@ -91,38 +92,15 @@
         }
     }
 
-    // ---------- 地图底图切换 ----------
-    function isBaseMapLayer(layer) {
-        try {
-            const src = layer.getSource && layer.getSource();
-            const urls = src && src.getUrls ? src.getUrls() : null;
-            const u = Array.isArray(urls) ? urls.join(' ') : String((src && src.getUrl && src.getUrl()) || '');
-            return /tianditu\.gov\.cn|arcgisonline\.com/i.test(u);
-        } catch (e) { return false; }
-    }
-
-    function hideBaseMaps() {
-        if (state.baseHidden) return;
-        if (!window.map) return;
-        const snap = [];
-        window.map.getLayers().forEach((layer) => {
-            if (layer === state.extLayer) return;
-            if (isBaseMapLayer(layer)) {
-                snap.push({ layer, visible: layer.getVisible() });
-                layer.setVisible(false);
-            }
-        });
-        state.baseHidden = snap;
-    }
-    function restoreBaseMaps() {
-        if (!state.baseHidden) return;
-        state.baseHidden.forEach((e) => e.layer.setVisible(e.visible));
-        state.baseHidden = null;
-    }
-
     // ---------- xyz / 时间序列加载 ----------
     function addXyzLayer(service) {
         if (!window.map || !window.ol) throw new Error('地图尚未就绪');
+        const id = service.id || service.url;
+        const loaded = state.layers[id];
+        if (loaded) {
+            loaded.setVisible(true);
+            return loaded;
+        }
         const url = service.url;
         if (!url) throw new Error('缺少 url');
         const layer = new ol.layer.Tile({
@@ -133,17 +111,18 @@
                 crossOrigin: 'anonymous',
                 attributions: service.name || ''
             }),
-            zIndex: service.zIndex != null ? service.zIndex : -1
+            zIndex: service.zIndex != null ? service.zIndex : 0
         });
         layer.set('xlcExternal', true);
+        layer.set('ltsServiceId', service.id || '');
         layer.set('name', service.name || service.id || 'XYZ');
         window.map.addLayer(layer);
+        state.layers[id] = layer;
         const ext = service.extent;
         if (ext && ext.length === 4 && ext.every(Number.isFinite)) {
             window.map.getView().fit(ext, { padding: [40, 40, 40, 40], duration: 400 });
         }
-        // 作为底图，隐藏现有底图避免被盖
-        hideBaseMaps();
+        return layer;
     }
 
     async function fetchJson(url) {
@@ -181,6 +160,7 @@
         if (!window.map || !window.ol) throw new Error('地图尚未就绪');
         const base = normBase(service.base);
         const srid = service.srid || SRID;
+        const id = service.id || base;
         const b = await fetchJson(base + '/api/ext/bound?date=' + encodeURIComponent(date) + '&srid=' + srid);
         const info = (b && b.data) || {};
         const extent = boundExtent(info.bound);
@@ -192,18 +172,23 @@
             crossOrigin: 'anonymous',
             attributions: service.name || ''
         });
-        if (!state.extLayer) {
-            state.extLayer = new ol.layer.Tile({ source: source, zIndex: -1 });
-            state.extLayer.set('xlcExternal', true);
-            state.extLayer.set('name', service.name || '局域网影像');
-            window.map.addLayer(state.extLayer);
+        let layer = state.layers[id];
+        if (!layer) {
+            layer = new ol.layer.Tile({
+                source: source,
+                zIndex: service.zIndex != null ? service.zIndex : 0
+            });
+            layer.set('xlcExternal', true);
+            layer.set('ltsServiceId', service.id || '');
+            layer.set('name', service.name || '局域网影像');
+            window.map.addLayer(layer);
+            state.layers[id] = layer;
         } else {
-            state.extLayer.setSource(source);
+            layer.setSource(source);
         }
-        state.extLayer.setVisible(true);
-        hideBaseMaps();
+        layer.setVisible(true);
         if (extent) window.map.getView().fit(extent, { padding: [40, 40, 40, 40], maxZoom: 14, duration: 500 });
-        state.extDate[service.id] = date;
+        state.atDate[id] = date;
         return { extent };
     }
 
@@ -240,6 +225,8 @@
 .lts-spec pre{margin:0;font-size:11px;line-height:1.5;white-space:pre-wrap;word-break:break-all;color:#cfe3f5;}
 .lts-spec a{color:#7fd0ff;}
 .lts-st{font-size:12px;color:#5a6b77;margin-left:4px;}
+.lts-check{width:15px;height:15px;margin:1px 2px 0 0;flex:none;}
+.lts-loaded{color:#0a8a4a;font-size:11px;margin-top:4px;}
 `;
         document.head.appendChild(style);
     }
@@ -327,32 +314,81 @@
     function renderRow(service) {
         const row = document.createElement('div');
         row.className = 'lts-row';
+        const id = service.id || service.url || service.base;
         const sub = service.type === 'xyz'
             ? (service.url || '')
             : (normBase(service.base) || '');
+        const layer = state.layers[id];
+        const checkable = service.type !== 'xlc';
+        const checked = checkable && layer && layer.getVisible() ? 'checked' : '';
+        const isExt = service.type === 'xlc-ext';
+        const loadedNote = isExt && state.atDate[id]
+            ? `<div class="lts-loaded">已加载影像底图：${esc(state.atDate[id])}</div>`
+            : (service.type === 'xyz' && layer ? '<div class="lts-loaded">已加载</div>' : '');
         row.innerHTML = `
           <div class="top">
+            ${checkable ? `<input type="checkbox" class="lts-check" ${checked}>` : ''}
             <span class="name">${esc(service.name || service.id || '未命名')}</span>
             ${tagOf(service.type)}
-            <button class="lts-btn" type="button" data-act="load">加载</button>
+            ${service.type === 'xlc' ? '<button class="lts-btn" type="button" data-act="open">打开图层列表</button>' : ''}
           </div>
           <div class="lts-meta">${esc(sub)}</div>
-          ${service.type === 'xlc-ext' ? '<div class="lts-ext"><select></select><button class="lts-btn" type="button" data-act="ext">加载影像</button></div>' : ''}
+          ${isExt ? '<div class="lts-ext"><select></select><button class="lts-btn" type="button" data-act="ext">加载影像</button></div>' : ''}
+          ${loadedNote}
         `;
-        const loadBtn = row.querySelector('[data-act="load"]');
-        loadBtn.addEventListener('click', () => onLoad(service, row));
 
-        if (service.type === 'xlc-ext') {
+        if (service.type === 'xlc') {
+            row.querySelector('[data-act="open"]').addEventListener('click', () => {
+                if (!window.XLC || typeof window.XLC.openDialog !== 'function') {
+                    status('XLC 模块未就绪'); return;
+                }
+                closePanel();
+                window.XLC.openDialog(service.base);
+            });
+        }
+
+        if (checkable) {
+            const cb = row.querySelector('.lts-check');
+            cb.addEventListener('change', () => {
+                try {
+                    if (cb.checked) {
+                        if (isExt) {
+                            const current = state.layers[id];
+                            if (!current || !state.atDate[id]) {
+                                cb.checked = false;
+                                status('请先选择时相并点“加载影像”');
+                                return;
+                            }
+                            current.setVisible(true);
+                        } else {
+                            addXyzLayer(service);
+                        }
+                        status('已显示：' + (service.name || service.id));
+                    } else if (state.layers[id]) {
+                        state.layers[id].setVisible(false);
+                        status('已隐藏：' + (service.name || service.id));
+                    }
+                } catch (e) {
+                    cb.checked = false;
+                    status('加载失败：' + (e && e.message ? e.message : e));
+                }
+            });
+        }
+
+        if (isExt) {
             const sel = row.querySelector('.lts-ext select');
             const extBtn = row.querySelector('[data-act="ext"]');
             row.querySelector('.lts-ext').style.display = 'flex';
+            sel.addEventListener('change', () => { state.extDate[id] = sel.value; });
             extBtn.addEventListener('click', async () => {
                 const date = sel.value;
                 if (!date) { status('请选择时相'); return; }
+                state.extDate[id] = date;
                 try {
                     status('加载影像 ' + date + ' …');
                     await applyExtDate(service, date);
-                    status('已加载时相 ' + date);
+                    renderList();
+                    status('已加载影像底图：' + date);
                 } catch (e) {
                     status('加载失败：' + (e && e.message ? e.message : e));
                 }
@@ -363,43 +399,18 @@
     }
 
     async function fillDates(service, sel) {
+        const id = service.id || service.base;
         sel.innerHTML = '<option value="">加载时相…</option>';
         try {
             const dates = await loadExtDates(service.base);
             sel.innerHTML = dates.length
                 ? dates.map((d) => `<option value="${esc(d)}">${esc(d)}</option>`).join('')
                 : '<option value="">无可用时相</option>';
+            const keep = state.extDate[id] || state.atDate[id];
+            if (keep && dates.includes(keep)) sel.value = keep;
         } catch (e) {
             sel.innerHTML = '<option value="">时相加载失败</option>';
             status('时相获取失败：' + (e && e.message ? e.message : e));
-        }
-    }
-
-    function onLoad(service, row) {
-        try {
-            if (service.type === 'xlc') {
-                if (!window.XLC || typeof window.XLC.openDialog !== 'function') {
-                    status('XLC 模块未就绪'); return;
-                }
-                closePanel();
-                window.XLC.openDialog(service.base);
-                return;
-            }
-            if (service.type === 'xyz') {
-                status('加载 XYZ …');
-                addXyzLayer(service);
-                status('已加载：' + (service.name || service.id));
-                return;
-            }
-            if (service.type === 'xlc-ext') {
-                const area = row.querySelector('.lts-ext');
-                if (area) area.style.display = 'flex';
-                status('请选择时相后点“加载影像”');
-                return;
-            }
-            status('未知服务类型：' + service.type);
-        } catch (e) {
-            status('加载失败：' + (e && e.message ? e.message : e));
         }
     }
 
@@ -431,7 +442,7 @@
             if (catalog) applyCatalog(catalog, state.sourceLabel);
         }
         state.subEl.textContent = state.catalog
-            ? `配置来源：${state.sourceLabel || CATALOG_URL} · ${state.catalog.services.length} 个服务`
+            ? `配置来源：${state.sourceLabel || CATALOG_URL} · ${state.catalog.services.length} 个服务 · 已加载 ${Object.keys(state.layers).length} 个`
             : '未找到配置，可“选择本地配置”载入 JSON';
         renderList();
     }

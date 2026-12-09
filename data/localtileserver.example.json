@@ -27,10 +27,10 @@
       "group": "局域网"
     },
     {
-      "id": "osm",
-      "name": "OSM 公网底图",
+      "id": "esri-street",
+      "name": "Esri 路网底图（公网）",
       "type": "xyz",
-      "url": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+      "url": "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
       "minZoom": 0,
       "maxZoom": 19,
       "group": "公网"
