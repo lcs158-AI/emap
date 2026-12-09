@@ -33,7 +33,14 @@
                 <button id="logoutBtn" class="dropdown-btn" data-title="退出登录" style="display:none;">🚪 退出</button>
             </div>
         </div>
-        <button id="switchBaseMapBtn" class="action-btn" data-title="切换底图">🗺️</button>
+        <div class="dropdown">
+            <button id="switchBaseMapBtn" class="action-btn" data-title="切换底图">🗺️</button>
+            <div id="baseMapDropdown" class="dropdown-menu" style="display: none;">
+                <button class="dropdown-btn" data-base-mode="vector" data-title="天地图">🗺️ 天地图</button>
+                <button class="dropdown-btn" data-base-mode="imagery" data-title="遥感影像">🛰️ 遥感</button>
+                <button class="dropdown-btn" data-base-mode="street" data-title="路网底图">🛣️ 路网</button>
+            </div>
+        </div>
         <div class="dropdown">
             <button id="measureMainBtn" class="action-btn" data-title="测量工具">📐</button>
             <div id="measureDropdown" class="dropdown-menu" style="display: none;">
@@ -567,14 +574,14 @@
     <script src="js/utils.js"></script>
     
     <!-- 地图核心 - 必须在依赖地图的脚本之前加载 -->
-    <script src="js/map.js?v=20261130a"></script>
+    <script src="js/map.js?v=20261209a"></script>
     <!-- 小刘 Agent 地图桥 -->
     <script src="js/xiaoliu_bridge.js"></script>
     <!-- 手机遥控（socket.io + 宿主编排） -->
     <script src="games/lib/socket.io.min.js"></script>
-    <script src="js/map_remote.js?v=20261128a"></script>
+    <script src="js/map_remote.js?v=20261209a"></script>
     <!-- 手机镜像模式（?mirror=1 才启用） -->
-    <script src="js/map_mirror.js?v=20261128a"></script>
+    <script src="js/map_mirror.js?v=20261209a"></script>
     <!-- 地名搜索模块（天地图 POI） -->
     <script src="js/tianditu_search.js?v=20261120"></script>
     <!-- 共享属性表单模块 - Schema 设计器 + 属性面板 -->

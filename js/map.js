@@ -26,6 +26,15 @@ const esriImagery = new ol.layer.Tile({
     })
 });
 
+// Esri路网图层（底图切换第三种）
+const esriStreet = new ol.layer.Tile({
+    visible: false,
+    source: new ol.source.XYZ({
+        url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+        crossOrigin: 'anonymous', maxZoom: 19
+    })
+});
+
 // 视图
 const view = new ol.View({
     center: ol.proj.fromLonLat(initCenter),
@@ -41,6 +50,7 @@ window.map = map;
 
 // 按顺序添加图层
 map.addLayer(esriImagery);
+map.addLayer(esriStreet);
 
 // 检查是否在 lzywhy.com 域名下运行
 function isOnLzywhyDomain() {
@@ -447,26 +457,58 @@ document.getElementById('locateBtn').addEventListener('click', function () {
     }
 });
 
-// ==================== 切换底图 ====================
+// ==================== 切换底图（天地图 / 遥感 / 路网 三选一） ====================
 const switchBtn = document.getElementById('switchBaseMapBtn');
-switchBtn.addEventListener('click', function () {
-    const isVectorVisible = vecLayer.getVisible();
-    if (isVectorVisible) {
-        // 切换到影像图
-        vecLayer.setVisible(false);
-        cvaLayer.setVisible(true); // 保持标注层可见
-        esriImagery.setVisible(true);
-        // 确保标注层在影像层上面
-        bringCvaLayerToTop();
-        this.classList.add('active');
-    } else {
-        // 切换到矢量图
-        vecLayer.setVisible(true);
-        cvaLayer.setVisible(true);
-        esriImagery.setVisible(false);
-        this.classList.remove('active');
-    }
-});
+const baseMapDropdown = document.getElementById('baseMapDropdown');
+// 当前底图模式：vector=天地图，imagery=遥感，street=路网
+let currentBaseMap = isOnLzywhyDomain() ? 'vector' : 'imagery';
+
+function ensureTiandituLayers() {
+    const layers = map.getLayers().getArray();
+    if (!layers.includes(vecLayer)) map.addLayer(vecLayer);
+    if (!layers.includes(cvaLayer)) map.addLayer(cvaLayer);
+}
+
+function updateBaseMenuActive(mode) {
+    if (!baseMapDropdown) return;
+    baseMapDropdown.querySelectorAll('[data-base-mode]').forEach(function (el) {
+        el.classList.toggle('active', el.getAttribute('data-base-mode') === mode);
+    });
+}
+
+function setBaseMap(mode) {
+    const next = (mode === 'imagery' || mode === 'street') ? mode : 'vector';
+    if (next === 'vector') ensureTiandituLayers();
+    vecLayer.setVisible(next === 'vector');
+    cvaLayer.setVisible(next === 'vector');
+    esriImagery.setVisible(next === 'imagery');
+    esriStreet.setVisible(next === 'street');
+    if (next === 'vector') bringCvaLayerToTop();
+    currentBaseMap = next;
+    if (switchBtn) switchBtn.classList.toggle('active', next !== 'vector');
+    updateBaseMenuActive(next);
+}
+
+if (switchBtn && baseMapDropdown) {
+    switchBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        baseMapDropdown.style.display = baseMapDropdown.style.display === 'block' ? 'none' : 'block';
+    });
+    baseMapDropdown.querySelectorAll('[data-base-mode]').forEach(function (el) {
+        el.addEventListener('click', function () {
+            setBaseMap(this.getAttribute('data-base-mode'));
+            baseMapDropdown.style.display = 'none';
+        });
+    });
+}
+
+// 供手机遥控/镜像复用
+window.setBaseMapMode = setBaseMap;
+window.getBaseMapMode = function () { return currentBaseMap; };
+window.toggleBaseMap = function () { setBaseMap(currentBaseMap === 'vector' ? 'imagery' : 'vector'); };
+
+// 初始化底图状态（保持原行为：线上默认天地图，本地默认遥感）
+setBaseMap(currentBaseMap);
 
 // ==================== 测量功能 ====================
 const measureLayer = new ol.layer.Vector({

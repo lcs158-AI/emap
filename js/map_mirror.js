@@ -405,9 +405,15 @@
                 }
             }
             if (state.base === 'imagery' || state.base === 'vector') {
-                const btn = document.getElementById('switchBaseMapBtn');
-                if (btn && btn.classList.contains('active') !== (state.base === 'imagery')) {
-                    btn.click();
+                if (typeof window.setBaseMapMode === 'function') {
+                    if (typeof window.getBaseMapMode !== 'function' || window.getBaseMapMode() !== state.base) {
+                        window.setBaseMapMode(state.base);
+                    }
+                } else {
+                    const btn = document.getElementById('switchBaseMapBtn');
+                    if (btn && btn.classList.contains('active') !== (state.base === 'imagery')) {
+                        btn.click();
+                    }
                 }
             }
         } finally {
@@ -764,12 +770,13 @@
         const baseBtn = document.getElementById('mirrorBaseBtn');
         if (baseBtn) {
             baseBtn.addEventListener('click', function () {
-                const switchBtn = document.getElementById('switchBaseMapBtn');
-                if (switchBtn) switchBtn.click();
-                send({
-                    action: 'base-set',
-                    base: switchBtn && switchBtn.classList.contains('active') ? 'imagery' : 'vector'
-                });
+                const switchBtn2 = document.getElementById('switchBaseMapBtn');
+                const current = typeof window.getBaseMapMode === 'function'
+                    ? window.getBaseMapMode()
+                    : (switchBtn2 && switchBtn2.classList.contains('active') ? 'imagery' : 'vector');
+                const next = current === 'vector' ? 'imagery' : 'vector';
+                if (typeof window.setBaseMapMode === 'function') window.setBaseMapMode(next);
+                send({ action: 'base-set', base: next });
             });
         }
 

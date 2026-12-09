@@ -466,7 +466,7 @@
             ],
             zoom: Number(view.getZoom().toFixed(2)),
             rotation: Number(view.getRotation().toFixed(3)),
-            base: baseBtn && baseBtn.classList.contains('active') ? 'imagery' : 'vector',
+            base: typeof window.getBaseMapMode === 'function' ? window.getBaseMapMode() : (baseBtn && baseBtn.classList.contains('active') ? 'imagery' : 'vector'),
             measure: measure,
             layers: collectLayerState(),
             layerSeq: layerStateSeq,
@@ -510,7 +510,8 @@
                 locateFromPhone(msg);
                 break;
             case 'base':
-                clickEl('switchBaseMapBtn');
+                if (typeof window.toggleBaseMap === 'function') window.toggleBaseMap();
+                else clickEl('switchBaseMapBtn');
                 break;
             case 'view':
                 stopLoop();
@@ -788,9 +789,14 @@
     }
 
     function applyBaseSet(msg) {
+        const want = msg.base === 'imagery' ? 'imagery' : 'vector';
+        if (typeof window.setBaseMapMode === 'function') {
+            window.setBaseMapMode(want);
+            return;
+        }
         const btn = document.getElementById('switchBaseMapBtn');
         if (!btn) return;
-        const wantImagery = msg.base === 'imagery';
+        const wantImagery = want === 'imagery';
         if (btn.classList.contains('active') !== wantImagery) btn.click();
     }
 
