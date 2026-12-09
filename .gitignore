@@ -48,3 +48,6 @@ node_modules/
 .env.local
 .env.*.local
 device.json
+
+# 本机瓦片服务目录（含内网地址，不入库不入部署；仅本机 fetch 使用）
+data/localtileserver.json

@@ -5,8 +5,9 @@
 (function () {
     'use strict';
 
-    // 服务地址统一由 data/tiles.json 提供，便于切换本机或局域网部署
+    // 服务基址优先级：localtileserver.json 中首个 xlc 服务 > 旧 data/tiles.json > 空
     const TILES_CONFIG_URL = 'data/tiles.json';
+    const CATALOG_CONFIG_URL = 'data/localtileserver.json';
     const REQUEST_TIMEOUT = 3000;
     const state = {
         popup: null,
@@ -31,21 +32,41 @@
 
     async function ensureBase() {
         if (state.basePromise) return state.basePromise;
-        state.basePromise = fetch(TILES_CONFIG_URL, { cache: 'no-store' })
-            .then((response) => {
-                if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                return response.json();
-            })
-            .then((config) => {
-                state.baseUrl = normalizeBase(config && (config.base || config.url));
-                return state.baseUrl;
-            })
-            .catch((err) => {
-                state.baseUrl = '';
-                warnService(err);
-                return '';
-            });
+        state.basePromise = (async () => {
+            // 1) 目录 localtileserver.json 中首个 xlc 服务
+            try {
+                const r = await fetch(CATALOG_CONFIG_URL, { cache: 'no-store' });
+                if (r.ok) {
+                    const c = await r.json();
+                    const svc = (c && Array.isArray(c.services) ? c.services : [])
+                        .find((s) => s && s.type === 'xlc' && s.base);
+                    if (svc) {
+                        state.baseUrl = normalizeBase(svc.base);
+                        return state.baseUrl;
+                    }
+                }
+            } catch (e) { /* ignore */ }
+            // 2) 兼容旧的 tiles.json
+            try {
+                const r = await fetch(TILES_CONFIG_URL, { cache: 'no-store' });
+                if (r.ok) {
+                    const c = await r.json();
+                    state.baseUrl = normalizeBase(c && (c.base || c.url));
+                    return state.baseUrl;
+                }
+            } catch (e) { /* ignore */ }
+            state.baseUrl = '';
+            warnService(new Error('未配置本地瓦片服务（localtileserver.json）'));
+            return '';
+        })();
         return state.basePromise;
+    }
+
+    // 由目录模块（localtileserver.js）在解析配置后调用，直接指定默认 XLC 基址
+    function setBase(value) {
+        state.baseUrl = normalizeBase(value);
+        state.basePromise = Promise.resolve(state.baseUrl);
+        return state.baseUrl;
     }
 
     function warnService(err) {
@@ -685,15 +706,17 @@
         renderDialogRows(layers);
     }
 
-    async function openDialog() {
+    async function openDialog(baseOverride) {
         const mask = ensureDialog();
         const input = state.dialogBaseInput;
         await ensureBase();
-        dialogBase = '';
+        const initial = normalizeBase(baseOverride);
+        dialogBase = initial;
         if (input) {
+            input.value = initial || '';
             input.placeholder = state.baseUrl
                 ? `服务地址（留空用 ${state.baseUrl}）`
-                : '服务地址（未配置 tiles.json，请填写）';
+                : '服务地址（请填写）';
         }
         mask.style.display = 'flex';
         await refreshDialogList();
@@ -701,11 +724,19 @@
 
     const dialogEntry = document.getElementById('loadXlcBtn');
     if (dialogEntry) {
-        dialogEntry.addEventListener('click', () => { openDialog(); });
+        dialogEntry.addEventListener('click', () => {
+            // 优先走 localtileserver.js 的服务目录面板；未加载该模块时回退旧对话框
+            if (window.LOCALTILESERVER && typeof window.LOCALTILESERVER.open === 'function') {
+                window.LOCALTILESERVER.open();
+            } else {
+                openDialog();
+            }
+        });
     }
 
     window.XLC = {
         base,
+        setBase,
         listLayers,
         meta,
         makeRasterLayer,

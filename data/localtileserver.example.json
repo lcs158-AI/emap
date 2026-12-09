@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "services": [
+    {
+      "id": "xlc-local",
+      "name": "本机 · 小刘藏经阁",
+      "type": "xlc",
+      "base": "http://127.0.0.1:8010",
+      "group": "本地"
+    },
+    {
+      "id": "ext-usage",
+      "name": "用海设施监测 · 局域网影像（时间序列）",
+      "type": "xlc-ext",
+      "base": "http://127.0.0.1:8010",
+      "srid": 3857,
+      "group": "局域网",
+      "note": "地址由小刘藏经阁服务端 XLC_EXT_HOST/XLC_EXT_MARK 提供，本文件不含内网地址"
+    },
+    {
+      "id": "lan-xyz-example",
+      "name": "局域网影像（XYZ 直连示例）",
+      "type": "xyz",
+      "url": "http://<lan-ip>:<port>/tile/v1/google-xyz/data-set-service/<mark>/{z}/{x}/{y}?srid=3857&date=<date>",
+      "minZoom": 7,
+      "maxZoom": 20,
+      "group": "局域网"
+    },
+    {
+      "id": "osm",
+      "name": "OSM 公网底图",
+      "type": "xyz",
+      "url": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+      "minZoom": 0,
+      "maxZoom": 19,
+      "group": "公网"
+    }
+  ]
+}
