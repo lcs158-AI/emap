@@ -396,7 +396,7 @@ games 中继 -> 扩展 /map 命名空间 -> js/map_remote.js（电脑端）
 - 小刘本地云页面内叠加：`js/xiaoliucloud.js` 新增“加载本地瓦片”对话框（图层工具菜单进入），读取 `/api/layers` 列出名称、类型、缩放与要素数，勾选后原地 `add()` 叠加，不刷新页面、不重置视图与已加载图层；已加载图层禁用并标注，可选“加载后定位到图层范围”（默认关闭），服务不可用时对话框内提示启动命令；脚本升级为 `?v=20261130b`，同步 README 与接入说明。
 - 小刘本地云地址外置：服务基址统一由新增的 `data/tiles.json` 提供（`base` 字段），移除 `?xlc=` 覆盖与 `localStorage.xlc_base` 两套入口；对话框隐藏服务地址，未启动时仅提示“未启动本地瓦片服务”，不再显示地址与部署路径；`xlc_demo.json` 去掉 `xlc_base`，脚本升级为 `?v=20261130c`，同步接入说明与 README。
 - 小刘本地云自定义服务地址：`js/xiaoliucloud.js` 的“加载本地瓦片”对话框新增「服务地址」输入框，默认取 `tiles.json` 的 `base`，可改为任意地址（如局域网）读取该服务的 `/api/layers` 并叠加；目录按来源地址分别缓存，图层瓦片/点查 URL 按各自来源拼接，已加载判定改为「图层 id + 来源地址」避免跨服务同名误判；自定义地址仅本次对话框会话有效，不写 localStorage、不改 tiles.json；脚本升级为 `?v=20261202a`，`AIsea.html` 保持 3.14，同步接入说明。
-- 底图切换改为三选一：`js/map.js` 新增 `esriStreet` 图层（Esri World Street Map），切换底图按钮改为下拉菜单，提供「天地图 / 遥感 / 路网」三个按钮（天地图=矢量+注记、遥感=Esri 影像、路网=Esri 路网），默认仍为线上天地图、本地遥感；新增 `window.setBaseMapMode/getBaseMapMode/toggleBaseMap` 供手机遥控与镜像复用，`map_remote.js`/`map_mirror.js` 底图切换改用上述 helper（仍只在天地图/遥感间切换，避免回归）；脚本升级为 `js/map.js?v=20261209a`、`js/map_remote.js?v=20261209a`、`js/map_mirror.js?v=20261209a`，`AIsea.html` 保持 3.14。
+- 底图切换改为三选一：`js/map.js` 新增 `esriStreet` 图层（Esri World Street Map），切换底图按钮改为下拉菜单，提供「天地图 / 遥感 / 路网」三个按钮（天地图=矢量+注记、遥感=Esri 影像并叠加天地图 cva 标识、路网=Esri 路网），默认仍为线上天地图、本地遥感；新增 `window.setBaseMapMode/getBaseMapMode/toggleBaseMap` 供手机遥控与镜像复用，`map_remote.js`/`map_mirror.js` 底图切换改用上述 helper（仍只在天地图/遥感间切换，避免回归）；脚本升级为 `js/map.js?v=20261209a`、`js/map_remote.js?v=20261209a`、`js/map_mirror.js?v=20261209a`，`AIsea.html` 保持 3.14。
 
 ## 7. 执行顺序
 

@@ -69,7 +69,8 @@ if (isOnLzywhyDomain()) {
 
 // 确保标注层始终在最上面
 function bringCvaLayerToTop() {
-    if (isOnLzywhyDomain()) {
+    const layers = map.getLayers().getArray();
+    if (layers.includes(cvaLayer)) {
         map.removeLayer(cvaLayer);
         map.addLayer(cvaLayer);
     }
@@ -479,11 +480,14 @@ function updateBaseMenuActive(mode) {
 function setBaseMap(mode) {
     const next = (mode === 'imagery' || mode === 'street') ? mode : 'vector';
     if (next === 'vector') ensureTiandituLayers();
+    // 遥感底图上需叠加天地图标识，确保 cva 标注层已加入
+    if (next === 'imagery' && !map.getLayers().getArray().includes(cvaLayer)) map.addLayer(cvaLayer);
     vecLayer.setVisible(next === 'vector');
-    cvaLayer.setVisible(next === 'vector');
+    // 天地图与遥感都显示 cva 标识；路网自带注记不叠加
+    cvaLayer.setVisible(next === 'vector' || next === 'imagery');
     esriImagery.setVisible(next === 'imagery');
     esriStreet.setVisible(next === 'street');
-    if (next === 'vector') bringCvaLayerToTop();
+    if (next === 'vector' || next === 'imagery') bringCvaLayerToTop();
     currentBaseMap = next;
     if (switchBtn) switchBtn.classList.toggle('active', next !== 'vector');
     updateBaseMenuActive(next);
