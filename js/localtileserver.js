@@ -37,10 +37,7 @@
       "base": "http://127.0.0.1:8010", "srid": 3857, "group": "局域网" },
     { "id": "lan-xyz", "name": "局域网影像直连", "type": "xyz",
       "url": "http://<lan-ip>:<port>/.../{z}/{x}/{y}?srid=3857&date=<date>",
-      "minZoom": 7, "maxZoom": 20, "group": "局域网" },
-    { "id": "esri-street", "name": "Esri 路网底图", "type": "xyz",
-      "url": "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
-      "maxZoom": 19, "group": "公网" }
+      "minZoom": 7, "maxZoom": 20, "group": "局域网" }
   ]
 }`;
 
