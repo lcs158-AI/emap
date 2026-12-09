@@ -13,10 +13,13 @@
         highlight: null,
         selectionSerial: 0,
         serviceWarned: false,
-        catalogPromise: null,
+        catalogBySource: {}, // 每个服务地址一份目录缓存，key 为该地址（空串表默认）
         baseUrl: '',
         basePromise: null
     };
+
+    // 对话框当前使用的服务地址；为空走 tiles.json 默认地址
+    let dialogBase = '';
 
     function normalizeBase(value) {
         return String(value || '').trim().replace(/\/+$/, '');
@@ -51,11 +54,11 @@
         console.warn('[XLC] 本地瓦片服务暂不可用，已跳过本次加载', err);
     }
 
-    async function fetchJson(path, timeout = REQUEST_TIMEOUT) {
-        const serviceBase = await ensureBase();
+    async function fetchJson(path, opts = {}) {
+        const serviceBase = normalizeBase(opts.base) || (await ensureBase());
         if (!serviceBase) throw new Error('tiles.json 未配置有效地址');
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), timeout);
+        const timer = setTimeout(() => controller.abort(), opts.timeout || REQUEST_TIMEOUT);
         try {
             const response = await fetch(`${serviceBase}${path}`, { signal: controller.signal });
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -65,34 +68,43 @@
         }
     }
 
-    async function listLayers() {
-        if (!state.catalogPromise) {
-            state.catalogPromise = fetchJson('/api/layers').then((data) => {
+    // source 为空时走默认地址（tiles.json）；否则按该来源地址请求并单独缓存
+    async function listLayers(source) {
+        const src = normalizeBase(source);
+        const key = src;
+        if (!state.catalogBySource[key]) {
+            state.catalogBySource[key] = fetchJson('/api/layers', { base: src }).then((data) => {
                 return Array.isArray(data.layers) ? data.layers : [];
             }).catch((err) => {
                 warnService(err);
                 return [];
             });
         }
-        return state.catalogPromise;
+        return state.catalogBySource[key];
     }
 
-    async function meta(id) {
+    async function meta(id, source) {
         // 目录同时包含栅格与矢量；当前详情接口只支持矢量，不能单独依赖详情接口
-        const layers = await listLayers();
+        const src = normalizeBase(source);
+        const layers = await listLayers(src);
         const summary = layers.find(item => item.id === id);
         if (!summary) return null;
-        if (summary.type !== 'vector') return summary;
+        if (summary.type !== 'vector') {
+            summary._base = src || (await ensureBase());
+            return summary;
+        }
         try {
-            const detail = await fetchJson(`/api/layers/${encodeURIComponent(id)}`);
+            const detail = await fetchJson(`/api/layers/${encodeURIComponent(id)}`, { base: src });
             return Object.assign({}, summary, detail, {
                 id: summary.id,
                 type: summary.type,
                 url: summary.url,
                 extent: detail.extent || summary.extent,
-                attr_fields: detail.attr_fields || summary.attr_fields
+                attr_fields: detail.attr_fields || summary.attr_fields,
+                _base: src || (await ensureBase())
             });
         } catch (err) {
+            summary._base = src || (await ensureBase());
             return summary;
         }
     }
@@ -105,10 +117,14 @@
         return layer;
     }
 
+    function layerBase(metaData) {
+        return normalizeBase(metaData._base) || base();
+    }
+
     function makeRasterLayer(metaData, options = {}) {
         return tagLayer(new ol.layer.Tile({
             source: new ol.source.XYZ({
-                url: `${base()}${metaData.url}`,
+                url: `${layerBase(metaData)}${metaData.url}`,
                 crossOrigin: 'anonymous',
                 minZoom: metaData.minzoom ?? 6,
                 maxZoom: metaData.maxzoom ?? 14,
@@ -144,7 +160,7 @@
         return tagLayer(new ol.layer.VectorTile({
             source: new ol.source.VectorTile({
                 format: new ol.format.MVT(),
-                url: `${base()}${metaData.url}`,
+                url: `${layerBase(metaData)}${metaData.url}`,
                 minZoom: metaData.minzoom ?? 8,
                 maxZoom: metaData.maxzoom ?? 16,
                 tileSize: 256
@@ -177,9 +193,19 @@
         return isXlcLayer(layer) && layer.get('xlcType') === 'vector';
     }
 
-    function findExistingLayer(id) {
-        const item = (window.dynamicLayers || []).find(entry => entry.layer.get('xlcId') === id);
-        return item ? item.layer : null;
+    // source 省略时只按 id 匹配；传入 source 时须 id 与来源地址都一致才算已加载
+    function findExistingLayer(id, source) {
+        const src = normalizeBase(source);
+        let match = null;
+        (window.dynamicLayers || []).some((entry) => {
+            const layer = entry.layer;
+            if (layer.get('xlcId') !== id) return false;
+            if (!source) return (match = layer), true;
+            const metaData = layer.get('xlcMeta') || {};
+            if (normalizeBase(metaData._base) === src) return (match = layer), true;
+            return false;
+        });
+        return match;
     }
 
     function refreshLayerControl() {
@@ -187,9 +213,9 @@
     }
 
     async function add(idOrMeta, options = {}) {
-        const metaData = typeof idOrMeta === 'string' ? await meta(idOrMeta) : idOrMeta;
+        const metaData = typeof idOrMeta === 'string' ? await meta(idOrMeta, options.base) : idOrMeta;
         if (!metaData || !metaData.id) return null;
-        const existing = findExistingLayer(metaData.id);
+        const existing = findExistingLayer(metaData.id, options.base);
         if (existing) return existing;
 
         const item = makeItem(metaData, options);
@@ -308,7 +334,7 @@
                 lon: String(lonLat[0]),
                 lat: String(lonLat[1])
             });
-            const data = await fetchJson(`/api/query/point?${query.toString()}`);
+            const data = await fetchJson(`/api/query/point?${query.toString()}`, { base: metaData._base });
             if (serial !== state.selectionSerial) return;
             const serverProperties = data.features && data.features[0];
             if (serverProperties) {
@@ -415,9 +441,14 @@
 
     // ---------- 页面内加载对话框（不刷新页面，保留当前地图状态） ----------
 
+    function syncDialogBase() {
+        const input = state.dialogBaseInput;
+        dialogBase = input ? normalizeBase(input.value) : '';
+    }
+
     function refreshCatalog() {
-        state.catalogPromise = null;
-        return listLayers();
+        delete state.catalogBySource[dialogBase];
+        return listLayers(dialogBase);
     }
 
     function ensureDialogStyle() {
@@ -431,6 +462,9 @@
 .xlc-head strong{font-size:15px;}
 .xlc-close{border:0;background:transparent;font-size:20px;line-height:1;color:#7a8b98;cursor:pointer;padding:0 2px;}
 .xlc-sub{padding:0 16px 10px;color:#7a8b98;font-size:12px;word-break:break-all;}
+.xlc-addr{padding:0 16px 10px;display:flex;gap:8px;}
+.xlc-addr-input{flex:1;min-width:0;box-sizing:border-box;border:1px solid #cfdbe4;border-radius:5px;padding:6px 10px;font-size:12px;color:#1c4b6b;}
+.xlc-addr-input:focus{outline:none;border-color:#1464ff;}
 .xlc-list{flex:1;overflow:auto;border-top:1px solid #eef2f6;border-bottom:1px solid #eef2f6;}
 .xlc-row{display:flex;gap:9px;align-items:flex-start;padding:10px 16px;border-bottom:1px solid #f3f6f9;cursor:pointer;}
 .xlc-row:last-child{border-bottom:0;}
@@ -481,6 +515,15 @@
         sub.className = 'xlc-sub';
         sub.textContent = '正在连接本地瓦片服务…';
 
+        const addrWrap = document.createElement('div');
+        addrWrap.className = 'xlc-addr';
+        const addrInput = document.createElement('input');
+        addrInput.type = 'text';
+        addrInput.className = 'xlc-addr-input';
+        addrInput.placeholder = '服务地址（留空用 tiles.json 默认）';
+        addrInput.autocomplete = 'off';
+        addrWrap.appendChild(addrInput);
+
         const list = document.createElement('div');
         list.className = 'xlc-list';
 
@@ -512,13 +555,14 @@
         actions.append(refreshBtn, loadBtn);
         foot.append(locateLabel, actions);
 
-        panel.append(head, sub, list, message, foot);
+        panel.append(head, sub, addrWrap, list, message, foot);
         mask.appendChild(panel);
         document.body.appendChild(mask);
         state.dialogElement = mask;
         state.dialogList = list;
         state.dialogMessage = message;
         state.dialogSub = sub;
+        state.dialogBaseInput = addrInput;
         state.dialogLoadBtn = loadBtn;
 
         const closeDialog = () => { mask.style.display = 'none'; };
@@ -544,7 +588,7 @@
             loadBtn.disabled = true;
             loadBtn.textContent = '加载中…';
             try {
-                for (const id of ids) await add(id);
+                for (const id of ids) await add(id, { base: dialogBase });
                 await refreshDialogList();
                 if (locate.checked) fitByIds(ids);
             } finally {
@@ -580,7 +624,7 @@
         const list = state.dialogList;
         list.innerHTML = '';
         layers.forEach((metaData) => {
-            const loaded = !!findExistingLayer(metaData.id);
+            const loaded = !!findExistingLayer(metaData.id, dialogBase);
             const row = document.createElement('label');
             row.className = loaded ? 'xlc-row is-loaded' : 'xlc-row';
 
@@ -621,6 +665,7 @@
     }
 
     async function refreshDialogList() {
+        syncDialogBase();
         const list = state.dialogList;
         const message = state.dialogMessage;
         const sub = state.dialogSub;
@@ -642,6 +687,14 @@
 
     async function openDialog() {
         const mask = ensureDialog();
+        const input = state.dialogBaseInput;
+        await ensureBase();
+        dialogBase = '';
+        if (input) {
+            input.placeholder = state.baseUrl
+                ? `服务地址（留空用 ${state.baseUrl}）`
+                : '服务地址（未配置 tiles.json，请填写）';
+        }
         mask.style.display = 'flex';
         await refreshDialogList();
     }
