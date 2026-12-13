@@ -412,6 +412,11 @@ function initInteractions() {
         }
     });
 
+    // 深中通道三维模型
+    document.getElementById('shenzhongBtn').addEventListener('click', () => {
+        loadShenzhong().catch(err => console.error('深中通道加载出错:', err));
+    });
+
     // 测量功能
     document.getElementById('measureBtn').addEventListener('click', () => {
         if (measureActive) {
@@ -2120,4 +2125,94 @@ function flyToKMLRoute(route) {
         },
         duration: 3
     });
+}
+
+// ==================== 深中通道三维模型 (CZML) ====================
+// 数据：data/shenzhong.czml（由 D:\AIapp\xiaoliuclouds\maps\shenzhong 生成，355 个实体）
+let shenzhongDataSource = null;
+let shenzhongLoaded = false;
+let shenzhongPanel = null;
+
+// 预设视角：[经度, 纬度, 东向偏移, 北向偏移, 高程]（米，ENU 局部坐标）
+const SHENZHONG_VIEWS = {
+    '全线': [113.7250, 22.5820, -1200, -9000, 21000],
+    '主线俯视': [113.72557, 22.55506, -1345, -2225, 988],
+    '主塔特写': [113.7332, 22.5574, -820, -640, 300],
+    '西岛口': [113.7646, 22.5730, -1100, -1400, 620]
+};
+
+// ENU 局部坐标 → 世界坐标相机，方向朝向目标点
+function lookAtShenzhong(lon, lat, ex, ey, ez) {
+    const C = Cesium;
+    const target = C.Cartesian3.fromDegrees(lon, lat, 0);
+    const enu = C.Transforms.eastNorthUpToFixedFrame(target);
+    const pos = C.Matrix4.multiplyByPoint(enu, new C.Cartesian3(ex, ey, ez), new C.Cartesian3());
+    const dir = C.Cartesian3.normalize(C.Cartesian3.subtract(target, pos, new C.Cartesian3()), new C.Cartesian3());
+    const radial = C.Cartesian3.normalize(C.Cartesian3.clone(pos), new C.Cartesian3());
+    const right = C.Cartesian3.normalize(C.Cartesian3.cross(dir, radial, new C.Cartesian3()), new C.Cartesian3());
+    const up = C.Cartesian3.normalize(C.Cartesian3.cross(right, dir, new C.Cartesian3()), new C.Cartesian3());
+    viewer.camera.flyTo({
+        destination: pos,
+        orientation: { direction: dir, up: up },
+        duration: 2
+    });
+}
+
+function ensureShenzhongPanel() {
+    if (shenzhongPanel) return shenzhongPanel;
+    const panel = document.createElement('div');
+    panel.id = 'shenzhongViewPanel';
+    panel.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:16px;z-index:20;' +
+        'display:none;flex-direction:column;gap:6px;background:rgba(12,26,44,.92);border:1px solid rgba(90,150,220,.45);' +
+        'border-radius:8px;padding:8px 10px;min-width:240px;';
+    const title = document.createElement('div');
+    title.textContent = '🌉 深中通道 · 示意模型（测试数据，非真实）';
+    title.style.cssText = 'font-size:11.5px;color:#ffd479;text-align:center;letter-spacing:.3px;';
+    panel.appendChild(title);
+    const btnRow = document.createElement('div');
+    btnRow.style.cssText = 'display:flex;gap:8px;justify-content:center;';
+    Object.keys(SHENZHONG_VIEWS).forEach(k => {
+        const b = document.createElement('button');
+        b.textContent = k;
+        b.style.cssText = 'background:rgba(16,36,60,.9);color:#cfe0f5;border:1px solid rgba(90,150,220,.45);' +
+            'border-radius:6px;padding:6px 11px;font-size:12px;cursor:pointer;';
+        b.onmouseover = () => { b.style.background = 'rgba(40,80,140,.9)'; };
+        b.onmouseout = () => { b.style.background = 'rgba(16,36,60,.9)'; };
+        b.onclick = () => lookAtShenzhong.apply(null, SHENZHONG_VIEWS[k]);
+        btnRow.appendChild(b);
+    });
+    panel.appendChild(btnRow);
+    document.body.appendChild(panel);
+    shenzhongPanel = panel;
+    return panel;
+}
+
+async function loadShenzhong() {
+    const btn = document.getElementById('shenzhongBtn');
+
+    // 首次加载
+    if (!shenzhongLoaded) {
+        try {
+            const ds = await Cesium.CzmlDataSource.load('data/shenzhong.czml');
+            viewer.dataSources.add(ds);
+            ds.show = true;
+            shenzhongDataSource = ds;
+            shenzhongLoaded = true;
+            if (btn) btn.classList.add('active');
+            ensureShenzhongPanel().style.display = 'flex';
+            console.log(`✅ 深中通道模型已加载: ${ds.entities.values.length} 个实体`);
+            viewer.flyTo(ds, { duration: 2.5 });
+        } catch (e) {
+            console.error('深中通道模型加载失败:', e);
+            if (btn) btn.classList.remove('active');
+            alert('深中通道模型加载失败：' + (e && e.message ? e.message : e));
+        }
+        return;
+    }
+
+    // 已加载：切换显隐
+    const next = !shenzhongDataSource.show;
+    shenzhongDataSource.show = next;
+    if (btn) btn.classList.toggle('active', next);
+    ensureShenzhongPanel().style.display = next ? 'flex' : 'none';
 }

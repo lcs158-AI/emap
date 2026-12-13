@@ -52,7 +52,7 @@ emap/
 | 板块 | 入口 | 技术栈 | 说明 |
 |------|------|--------|------|
 | 跬步地图 | `AIsea.html` | OpenLayers 7.5.2 | 平面地图，支持定位、测量、实时潮汐、图层管理、本地图层编辑、手机扫码遥控，及本地/上传数据可视化 |
-| 跬步地球 | `global/index.html` | Cesium | 3D 地球，支持定位、测量、实时潮汐 |
+| 跬步地球 | `global/index.html` | Cesium | 3D 地球，支持定位、测量、实时潮汐，及深中通道三维模型（CZML 示意模型，测试数据非真实，工具栏 🌉 加载 + 预设视角） |
 | CANVAS 地图 | `jsoncanvas/index.html` | 原生 Canvas + GeoJSON + jQuery UI | WebGIS 研发示例，支持放大/缩小/平移/全图 |
 | 三维用海（Three.js 版） | `sea3d/index.html` | Three.js r160 | 独立三维沙盘，日间海战风格，模拟西北陆地、东南开海，海洋分海床/水体/海面三层，展示棱体底/顶高程与管线逐节点高程，支持视角预设、高程夸张、拾取与本地导入；暂未接入跬步地图工具栏 |
 | COVID-19 | `covid19/index.html` | echarts 4.9.0 | 2020 年全球疫情扩散与输入性风险分析（研学作品） |
