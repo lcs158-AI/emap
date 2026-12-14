@@ -2132,13 +2132,33 @@ function flyToKMLRoute(route) {
 let shenzhongDataSource = null;
 let shenzhongLoaded = false;
 let shenzhongPanel = null;
+let shenzhongDivingMode = false;
+let shenzhongSoilEntity = null;   // 隧道顶部土体覆盖层
+
+// 🛢 真实海底 DEM（data/build_seabed_mesh.py 生成；海图水深基准，垂直基准未严格换算，非工程用途）
+const SEABED_STATE_LABELS = ['🛢 真实海底（关）', '🛢 真实海床', '⛏ 开挖剖切'];
+let shenzhongSeabedState = 0;      // 0 关 / 1 真实海床 / 2 开挖剖切
+let shenzhongSeabedPrimitives = { real: null, trench: null };
+let shenzhongSeabedLoading = null;
+
+// 🌊 潜水模式裁剪配置（可通过滑杆动态调整）
+const DIVING_CONFIG = {
+    topClipZ: 0,       // 上裁剪面高程(m)，裁掉海面及以上
+    bottomClipZ: -45,  // 下裁剪面高程(m)，裁掉深层海床
+    useBoundary: true  // 是否只裁深中通道区域（边界 plane）
+};
+// 深中通道中心 & 边界（构造 ENU 局部裁剪 plane 用）
+const DIVING_CENTER_LON = 113.72;
+const DIVING_CENTER_LAT = 22.58;
+const DIVING_BOUNDARY = { west: 113.615, east: 113.830, south: 22.540, north: 22.610 };
 
 // 预设视角：[经度, 纬度, 东向偏移, 北向偏移, 高程]（米，ENU 局部坐标）
 const SHENZHONG_VIEWS = {
     '全线': [113.7250, 22.5820, -1200, -9000, 21000],
     '主线俯视': [113.72557, 22.55506, -1345, -2225, 988],
     '主塔特写': [113.7332, 22.5574, -820, -640, 300],
-    '西岛口': [113.7646, 22.5730, -1100, -1400, 620]
+    '西岛口': [113.7646, 22.5730, -1100, -1400, 620],
+    '隧道特写': [113.7690, 22.5760, -500, -400, 80]
 };
 
 // ENU 局部坐标 → 世界坐标相机，方向朝向目标点
@@ -2182,6 +2202,71 @@ function ensureShenzhongPanel() {
         btnRow.appendChild(b);
     });
     panel.appendChild(btnRow);
+
+    // 潜水模式按钮（单独一行，状态切换）
+    const diveRow = document.createElement('div');
+    diveRow.style.cssText = 'display:flex;gap:8px;justify-content:center;';
+    const diveBtn = document.createElement('button');
+    diveBtn.textContent = '🌊 潜水模式（切海面/海床）';
+    diveBtn.dataset.diving = 'off';
+    diveBtn.style.cssText = 'background:rgba(16,36,60,.9);color:#cfe0f5;border:1px solid rgba(90,150,220,.45);' +
+        'border-radius:6px;padding:6px 11px;font-size:12px;cursor:pointer;';
+    diveBtn.onmouseover = () => { diveBtn.style.background = 'rgba(40,80,140,.9)'; };
+    diveBtn.onmouseout = () => { diveBtn.style.background = 'rgba(16,36,60,.9)'; };
+    diveBtn.onclick = () => toggleShenzhongDivingMode(diveBtn);
+    diveRow.appendChild(diveBtn);
+
+    // 真实海底三态按钮（关 / 真实海床 / 开挖剖切）
+    const seabedBtn = document.createElement('button');
+    seabedBtn.textContent = SEABED_STATE_LABELS[0];
+    seabedBtn.title = '真实海底 DEM（海图水深基准，垂直基准未严格换算，非工程用途）';
+    seabedBtn.style.cssText = 'background:rgba(16,36,60,.9);color:#cfe0f5;border:1px solid rgba(90,150,220,.45);' +
+        'border-radius:6px;padding:6px 11px;font-size:12px;cursor:pointer;';
+    seabedBtn.onmouseover = () => { seabedBtn.style.background = 'rgba(40,80,140,.9)'; };
+    seabedBtn.onmouseout = () => { seabedBtn.style.background = 'rgba(16,36,60,.9)'; };
+    seabedBtn.onclick = () => cycleShenzhongSeabed(seabedBtn);
+    diveRow.appendChild(seabedBtn);
+    panel.appendChild(diveRow);
+
+    // 裁剪参数控制行（深度滑杆 + 边界开关）
+    const ctrlRow = document.createElement('div');
+    ctrlRow.style.cssText = 'display:flex;gap:10px;align-items:center;justify-content:center;font-size:11px;color:#a8c4e0;padding:0 4px;';
+    // 深度滑杆
+    const sliderLabel = document.createElement('span');
+    sliderLabel.textContent = '下裁深度:';
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    slider.min = -80; slider.max = -5; slider.step = 1;
+    slider.value = DIVING_CONFIG.bottomClipZ;
+    slider.style.cssText = 'width:100px;accent-color:#5aa5dc;';
+    const sliderVal = document.createElement('span');
+    sliderVal.textContent = DIVING_CONFIG.bottomClipZ + 'm';
+    sliderVal.style.cssText = 'color:#ffd479;min-width:36px;text-align:right;';
+    slider.oninput = () => {
+        DIVING_CONFIG.bottomClipZ = parseInt(slider.value, 10);
+        sliderVal.textContent = DIVING_CONFIG.bottomClipZ + 'm';
+        rebuildDivingPlanesIfActive();
+    };
+    // 边界开关
+    const bdCheckbox = document.createElement('input');
+    bdCheckbox.type = 'checkbox';
+    bdCheckbox.checked = DIVING_CONFIG.useBoundary;
+    bdCheckbox.style.cssText = 'accent-color:#5aa5dc;';
+    bdCheckbox.onchange = () => {
+        DIVING_CONFIG.useBoundary = bdCheckbox.checked;
+        rebuildDivingPlanesIfActive();
+    };
+    const bdLabel = document.createElement('span');
+    bdLabel.textContent = '区域边界';
+    bdLabel.style.cssText = 'cursor:pointer;';
+    ctrlRow.appendChild(sliderLabel);
+    ctrlRow.appendChild(slider);
+    ctrlRow.appendChild(sliderVal);
+    ctrlRow.appendChild(document.createTextNode('  '));
+    ctrlRow.appendChild(bdCheckbox);
+    ctrlRow.appendChild(bdLabel);
+    panel.appendChild(ctrlRow);
+
     document.body.appendChild(panel);
     shenzhongPanel = panel;
     return panel;
@@ -2200,6 +2285,37 @@ async function loadShenzhong() {
             shenzhongLoaded = true;
             if (btn) btn.classList.add('active');
             ensureShenzhongPanel().style.display = 'flex';
+
+            // === 创建隧道顶部土体覆盖层 ===
+            // 找 poly-008 (海底隧道沉管段), 用它的 footprint 加一层半透明土色 polygon
+            // 从 bottomClipZ 到隧道顶板(-22m), 表现"隧道埋在土里面"
+            try {
+                const tunnel = ds.entities.getById('poly-008');
+                if (tunnel && tunnel.polygon) {
+                    // positions 是 PolygonHierarchy, 取 positions 属性下的 Cartesian3 数组
+                    const posProp = tunnel.polygon.positions;
+                    // CzmlDataSource 加载后是 ConstantProperty, 用 getValue() 取数组
+                    const cartPos = posProp && posProp.getValue(Cesium.JulianDate.now());
+                    if (cartPos && cartPos.length > 0) {
+                        const soilCol = Cesium.Color.fromCssColorString('#8b5a2b').withAlpha(0.45);
+                        shenzhongSoilEntity = viewer.entities.add({
+                            name: '隧道土体覆盖层',
+                            polygon: {
+                                hierarchy: cartPos,
+                                height: -21.0,           // 隧道顶板(-22m)以上一点点
+                                extrudedHeight: -5.0,     // 到海床参考面(-5m), 覆盖约 16m 土厚
+                                material: soilCol,
+                                outline: false,
+                                show: true
+                            }
+                        });
+                        console.log('🟤 土体覆盖层已创建 (poly-008 footprint, -21m → -5m)');
+                    }
+                }
+            } catch (e) {
+                console.warn('土体覆盖层创建跳过:', e && e.message);
+            }
+
             console.log(`✅ 深中通道模型已加载: ${ds.entities.values.length} 个实体`);
             viewer.flyTo(ds, { duration: 2.5 });
         } catch (e) {
@@ -2216,3 +2332,287 @@ async function loadShenzhong() {
     if (btn) btn.classList.toggle('active', next);
     ensureShenzhongPanel().style.display = next ? 'flex' : 'none';
 }
+
+// ==================== 🌊 潜水模式裁剪系统 ====================
+// Cesium ClippingPlane 语义:
+//   ClippingPlane(normal, distance) 隐式半空间方程: dot(N, P) + d = 0
+//   globe 上 dot(N, P) + d > 0 的点被裁掉, <= 0 的点保留
+//   构造口诀: 裁掉 "坐标 > X" → N 朝该轴正方向, distance = -X
+//            裁掉 "坐标 < X" → N 朝该轴负方向, distance = +X
+// unionClippingRegions=false (默认) → 所有 plane 同时生效, 取保留交集
+
+// 根据 DIVING_CONFIG 构建完整 ClippingPlaneCollection
+function buildShenzhongClippingPlanes() {
+    const C = Cesium;
+    const planes = [];
+
+    // --- 水平裁剪面 ---
+    // 上裁剪面 (z > topClipZ 被裁掉): N 朝 +Z, distance = -topClipZ
+    planes.push(new C.ClippingPlane(new C.Cartesian3(0, 0, 1), -DIVING_CONFIG.topClipZ));
+    // 下裁剪面 (z < bottomClipZ 被裁掉): N 朝 -Z, distance = +bottomClipZ
+    planes.push(new C.ClippingPlane(new C.Cartesian3(0, 0, -1), DIVING_CONFIG.bottomClipZ));
+
+    if (DIVING_CONFIG.useBoundary) {
+        // --- 边界裁剪面 (ENU 局部坐标 → ECEF) ---
+        // 在深中通道中心建立 ENU 坐标系, 用 4 个垂直平面把裁剪区域限定在深中通道矩形框内
+        const center = C.Cartesian3.fromDegrees(DIVING_CENTER_LON, DIVING_CENTER_LAT, 0);
+        const enuToEcef = C.Transforms.eastNorthUpToFixedFrame(center);
+        const rot = new C.Matrix3();
+        C.Matrix4.getMatrix3(enuToEcef, rot);
+        const bd = DIVING_BOUNDARY;
+
+        // plane 上取点 (lon, lat, 0); 法向量指向"要裁掉"的区域
+        // distance = -dot(plane上点, 法向量) 使 plane 过该点
+        function addBoundaryPlane(lon, lat, localNormal) {
+            const worldPoint = C.Cartesian3.fromDegrees(lon, lat, 0);
+            const worldNormal = C.Matrix3.multiplyByVector(rot, localNormal, new C.Cartesian3());
+            const distance = -C.Cartesian3.dot(worldPoint, worldNormal);
+            planes.push(new C.ClippingPlane(worldNormal, distance));
+        }
+        // 西边界 (裁掉西边): plane 在西经度, N 朝 -X (朝西)
+        addBoundaryPlane(bd.west, DIVING_CENTER_LAT, new C.Cartesian3(-1, 0, 0));
+        // 东边界 (裁掉东边): plane 在东经度, N 朝 +X (朝东)
+        addBoundaryPlane(bd.east, DIVING_CENTER_LAT, new C.Cartesian3(1, 0, 0));
+        // 南边界 (裁掉南边): plane 在南纬度, N 朝 -Y (朝南)
+        addBoundaryPlane(DIVING_CENTER_LON, bd.south, new C.Cartesian3(0, -1, 0));
+        // 北边界 (裁掉北边): plane 在北纬度, N 朝 +Y (朝北)
+        addBoundaryPlane(DIVING_CENTER_LON, bd.north, new C.Cartesian3(0, 1, 0));
+    }
+
+    return new C.ClippingPlaneCollection({ planes: planes, enabled: true });
+}
+
+// 潜水模式已开启时, 调用此函数重建 ClippingPlanes (滑杆变化时用)
+function rebuildDivingPlanesIfActive() {
+    if (!shenzhongDivingMode) return;
+    viewer.scene.globe.clippingPlanes = buildShenzhongClippingPlanes();
+    console.log(`🌊 裁剪 planes 已重建: z ∈ [${DIVING_CONFIG.bottomClipZ}m, ${DIVING_CONFIG.topClipZ}m] boundary=${DIVING_CONFIG.useBoundary}`);
+}
+
+// 切换潜水模式开关
+function toggleShenzhongDivingMode(diveBtn) {
+    const globe = viewer.scene.globe;
+
+    if (!shenzhongDivingMode) {
+        globe.clippingPlanes = buildShenzhongClippingPlanes();
+        shenzhongDivingMode = true;
+        if (diveBtn) {
+            diveBtn.textContent = '🌊 潜水模式 ✅ 开着';
+            diveBtn.dataset.diving = 'on';
+            diveBtn.style.background = 'rgba(40,100,60,.9)';
+            diveBtn.style.borderColor = 'rgba(80,220,120,.7)';
+            diveBtn.style.color = '#d4ffdd';
+        }
+        console.log(`🌊 潜水模式已开启: z ∈ [${DIVING_CONFIG.bottomClipZ}m, ${DIVING_CONFIG.topClipZ}m] boundary=${DIVING_CONFIG.useBoundary}`);
+    } else {
+        globe.clippingPlanes = null;
+        shenzhongDivingMode = false;
+        if (diveBtn) {
+            diveBtn.textContent = '🌊 潜水模式（切海面/海床）';
+            diveBtn.dataset.diving = 'off';
+            diveBtn.style.background = 'rgba(16,36,60,.9)';
+            diveBtn.style.borderColor = 'rgba(90,150,220,.45)';
+            diveBtn.style.color = '#cfe0f5';
+        }
+        console.log('🌊 潜水模式已关闭');
+    }
+}
+
+// ==================== 🛢 真实海底 DEM（Primitive mesh 叠加） ====================
+// mesh 由 data/build_seabed_mesh.py 从内伶仃洋水深点插值生成 (50m 网格)
+// 注意: Primitive 不受 globe.clippingPlanes 裁剪, 但位于真实水深 (0~-21m),
+//       常态下被海面遮住, 潜水模式裁掉海面后可见。
+
+function buildSeabedPrimitive(mesh, color) {
+    const C = Cesium;
+    // 顶点: lon/lat/h → Cartesian3 (ECEF)
+    const n = mesh.positions.length;
+    const cartesians = new Array(n);
+    const positions = new Float64Array(n * 3);
+    for (let i = 0; i < n; i++) {
+        const p = mesh.positions[i];
+        const c = C.Cartesian3.fromDegrees(p[0], p[1], p[2]);
+        cartesians[i] = c;
+        positions[i * 3] = c.x; positions[i * 3 + 1] = c.y; positions[i * 3 + 2] = c.z;
+    }
+    // 法线: Python 端已算好 ECEF 单位法线; 加载时强制归一化 (Cesium octEncode 要求严格单位向量)
+    const nrm = mesh.normals;
+    const normals = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+        const nx = nrm[i][0], ny = nrm[i][1], nz = nrm[i][2];
+        const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        if (len < 1e-4) { normals[i * 3] = 0; normals[i * 3 + 1] = 0; normals[i * 3 + 2] = 1; continue; }
+        normals[i * 3] = nx / len; normals[i * 3 + 1] = ny / len; normals[i * 3 + 2] = nz / len;
+    }
+    const geometry = new C.Geometry({
+        attributes: {
+            position: new C.GeometryAttribute({
+                componentDatatype: C.ComponentDatatype.DOUBLE,
+                componentsPerAttribute: 3,
+                values: positions
+            }),
+            normal: new C.GeometryAttribute({
+                componentDatatype: C.ComponentDatatype.FLOAT,
+                componentsPerAttribute: 3,
+                values: normals
+            })
+        },
+        indices: new Uint32Array(mesh.indices),
+        primitiveType: C.PrimitiveType.TRIANGLES,
+        boundingSphere: C.BoundingSphere.fromPoints(cartesians)
+    });
+    return viewer.scene.primitives.add(new C.Primitive({
+        geometryInstances: new C.GeometryInstance({
+            geometry: geometry,
+            attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(color) }
+        }),
+        appearance: new C.PerInstanceColorAppearance({ flat: false, translucent: false }),
+        asynchronous: false,       // 关键: 主线程合并几何, 绕开 Workers 目录里带归一化校验的旧 worker build
+        compressVertices: false,   // 跳过 octEncode 法线压缩
+        show: false
+    }));
+}
+
+function applySeabedUi(btn) {
+    if (!btn) return;
+    btn.textContent = SEABED_STATE_LABELS[shenzhongSeabedState];
+    const on = shenzhongSeabedState !== 0;
+    const trench = shenzhongSeabedState === 2;
+    btn.style.background = on ? (trench ? 'rgba(120,80,20,.9)' : 'rgba(40,100,60,.9)') : 'rgba(16,36,60,.9)';
+    btn.style.borderColor = on ? (trench ? 'rgba(240,180,80,.7)' : 'rgba(80,220,120,.7)') : 'rgba(90,150,220,.45)';
+    btn.style.color = on ? (trench ? '#ffe9c2' : '#d4ffdd') : '#cfe0f5';
+}
+
+function cycleShenzhongSeabed(btn) {
+    const C = Cesium;
+
+    // 优先加载 gzip 版 mesh（体积约为 JSON 的 1/4），浏览器原生 DecompressionStream 解压
+    // 不支持或加载失败时自动回退原 JSON（本机/旧浏览器场景）
+    async function loadSeabedJson(base) {
+        if (typeof DecompressionStream === 'function') {
+            try {
+                const resp = await fetch(`data/${base}.json.gz`);
+                if (resp.ok) {
+                    const buf = await resp.arrayBuffer();
+                    const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+                    return JSON.parse(await new Response(stream).text());
+                }
+                console.warn(`🛢 ${base}.json.gz 不存在(${resp.status}), 回退原 JSON`);
+            } catch (e) {
+                console.warn(`🛢 ${base}.json.gz 解压失败, 回退原 JSON:`, e && e.message);
+            }
+        }
+        const resp = await fetch(`data/${base}.json`);
+        return resp.json();
+    }
+
+    shenzhongSeabedState = (shenzhongSeabedState + 1) % 3;
+
+    const apply = () => {
+        if (shenzhongSeabedPrimitives.real) shenzhongSeabedPrimitives.real.show = shenzhongSeabedState === 1;
+        if (shenzhongSeabedPrimitives.trench) shenzhongSeabedPrimitives.trench.show = shenzhongSeabedState === 2;
+        applySeabedUi(btn);
+    };
+
+    // 真实海床在海面之下: 若潜水模式未开, 自动开启, 否则用户什么都看不到
+    if (shenzhongSeabedState !== 0 && !shenzhongDivingMode) {
+        const diveBtnEl = shenzhongPanel && shenzhongPanel.querySelector('button[data-diving]');
+        toggleShenzhongDivingMode(diveBtnEl || null);
+    }
+    // 切到开挖剖切时, 自动飞到隧道特写, 直接看到走廊里的隧道
+    if (shenzhongSeabedState === 2) {
+        const v = SHENZHONG_VIEWS['隧道特写'];
+        lookAtShenzhong(v[0], v[1], v[2], v[3], v[4]);
+    }
+
+    if (shenzhongSeabedState === 0) { apply(); console.log('🛢 真实海底: 关闭'); return; }
+    if (shenzhongSeabedPrimitives.real) { apply(); return; }
+
+    if (!shenzhongSeabedLoading) {
+        console.log('🛢 正在加载真实海底 mesh...');
+        shenzhongSeabedLoading = Promise.all([
+            loadSeabedJson('seabed_real'),
+            loadSeabedJson('seabed_trench')
+        ]).then(([real, trench]) => {
+            const color = C.Color.fromCssColorString('#3a7ca8');
+            shenzhongSeabedPrimitives.real = buildSeabedPrimitive(real, color);
+            shenzhongSeabedPrimitives.trench = buildSeabedPrimitive(trench, color);
+            console.log(`🛢 真实海底 mesh 已加载: 真实 ${real.meta.vertexCount}顶点/${real.meta.triangleCount}三角, ` +
+                `剖切 ${trench.meta.vertexCount}顶点 (基准修正 ${real.meta.cdOffset}m, ${real.meta.datumNote})`);
+            shenzhongSeabedLoading = null;
+            apply();
+        }).catch(err => {
+            console.error('🛢 真实海底 mesh 加载失败:', err);
+            shenzhongSeabedLoading = null;
+            shenzhongSeabedState = 0;
+            applySeabedUi(btn);
+        });
+    } else {
+        // 上一轮加载还在进行, 完成后按最新状态应用
+        shenzhongSeabedLoading.then(apply).catch(() => {});
+    }
+}
+
+// ==================== 海底管线 PolylineVolume 预留接口 ====================
+//
+// 【选型说明】重要!
+//   海底隧道 (沉管段) → polygon extrusion (poly-008 的方式)
+//     原因: 沉管隧道是片状挤出几何体 (一条长条形 footprint + 挤出厚度),
+//           和 Cesium PolygonGraphics.extrudedHeight 语义完全匹配.
+//           一条长约 6km、宽约 50m 的隧道, 用 footprint polygon 挤出 15m 厚.
+//           ❌ 不要用 polylineVolume 做隧道 —— 它是沿路径扫截面, 会变成圆/矩形管.
+//
+//   海底管线 (输油/输气/电缆) → PolylineVolume
+//     原因: 管线是沿路径扫过圆形/矩形截面的管体, 正好匹配
+//           Cesium PolylineVolumeGraphics (path + shape).
+//
+//   以下函数 createPolylineVolumeEntity 是管线的标准辅助构造器.
+//
+function createPolylineVolumeEntity(lonLatAltPath, radiusOrShape, color, opts = {}) {
+    // lonLatAltPath: [[lon, lat, alt], ...] 经纬度+高程数组
+    // radiusOrShape: number(圆形截面半径m) | Cartesian2[](矩形/多边形截面顶点, 相对原点)
+    // color: Cesium.Color
+    // opts: { show: true, name: '' }
+    const C = Cesium;
+    if (!lonLatAltPath || lonLatAltPath.length < 2) {
+        console.warn('createPolylineVolumeEntity: path 至少需要 2 个点');
+        return null;
+    }
+    // 路径坐标转 Cartesian3, 过滤非法值
+    const positions = lonLatAltPath
+        .map(p => (Array.isArray(p) && p.length >= 3) ? C.Cartesian3.fromDegrees(p[0], p[1], p[2]) : null)
+        .filter(p => p && isFinite(p.x) && isFinite(p.y) && isFinite(p.z));
+    if (positions.length < 2) {
+        console.warn('createPolylineVolumeEntity: 有效点不足');
+        return null;
+    }
+    // 截面: 若给半径, 构造圆形(36段)
+    let shape;
+    if (typeof radiusOrShape === 'number') {
+        const r = radiusOrShape;
+        const shapeArr = [];
+        const seg = 36;
+        for (let i = 0; i < seg; i++) {
+            const a = (i / seg) * Math.PI * 2;
+            shapeArr.push(new C.Cartesian2(Math.cos(a) * r, Math.sin(a) * r));
+        }
+        shape = shapeArr;
+    } else if (Array.isArray(radiusOrShape)) {
+        shape = radiusOrShape;
+    } else {
+        console.warn('createPolylineVolumeEntity: radiusOrShape 必须是 number 或 Cartesian2[]');
+        return null;
+    }
+    return viewer.entities.add({
+        name: opts.name || '海底管线',
+        polylineVolume: {
+            positions: positions,
+            shape: shape,
+            material: color,
+            show: opts.show !== false
+        }
+    });
+}
+// 使用示例 (等待管线数据就绪时):
+// const pipePath = [[113.765, 22.574, -22], [113.780, 22.585, -25], [113.795, 22.595, -23]];
+// createPolylineVolumeEntity(pipePath, 1.5, Cesium.Color.RED.withAlpha(0.8), { name: '海底电缆' });
