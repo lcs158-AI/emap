@@ -163,6 +163,13 @@ def build_mesh(h2d, lon_g, lat_g, valid, corridor=None):
     e1 = np.hypot(vx[tri_all[:, 2]] - vx[tri_all[:, 1]], vy[tri_all[:, 2]] - vy[tri_all[:, 1]])
     e2 = np.hypot(vx[tri_all[:, 0]] - vx[tri_all[:, 2]], vy[tri_all[:, 0]] - vy[tri_all[:, 2]])
     ok = np.maximum(np.maximum(e0, e1), e2) <= MAX_EDGE_FACTOR * SPACING_M
+    # 再丢弃狭长/退化三角形: 掩膜边界上相邻格点可能几乎重合, 会生成接近垂直的"假陡壁"
+    # (垂向夸张后尤其刺眼), 面积小于格网面积 2% 或最短边小于格距 20% 的一律剔除
+    cross = ((vx[tri_all[:, 1]] - vx[tri_all[:, 0]]) * (vy[tri_all[:, 2]] - vy[tri_all[:, 0]])
+             - (vx[tri_all[:, 2]] - vx[tri_all[:, 0]]) * (vy[tri_all[:, 1]] - vy[tri_all[:, 0]]))
+    area = 0.5 * np.abs(cross)
+    min_edge = np.minimum(np.minimum(e0, e1), e2)
+    ok = ok & (area > 0.02 * SPACING_M * SPACING_M) & (min_edge > 0.2 * SPACING_M)
     tri = tri_all[ok]
     return verts, tri
 

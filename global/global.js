@@ -245,6 +245,9 @@ function postInit() {
         flyToLocation(lon, lat, height, pitch);
     }
     
+    // 内置航线：深中通道（不依赖 KML，先注册保证列表里一定有它）
+    try { addShenzhongFlightRoute(); } catch (e) { console.warn('深中通道航线注册失败:', e && e.message); }
+
     // 加载KML路线（独立异步，不阻塞）
     initKMLRoute().catch(err => {
         console.error('KML路线加载失败:', err);
@@ -336,23 +339,23 @@ function initInteractions() {
         document.getElementById('toggleAnnotationBtn').classList.toggle('active');
     });
 
-    // 悬浮提示
+    // 悬浮提示（KML 里有些实体只有 label 没有 point，必须判空）
     viewer.screenSpaceEventHandler.setInputAction(function (movement) {
         const picked = viewer.scene.pick(movement.endPosition);
         if (Cesium.defined(picked) && picked.id && picked.id.label) {
             if (lastHighlighted !== picked.id) {
                 if (lastHighlighted) {
-                    lastHighlighted.label.show = false;
-                    lastHighlighted.point.pixelSize = 10;
+                    if (lastHighlighted.label) lastHighlighted.label.show = false;
+                    if (lastHighlighted.point) lastHighlighted.point.pixelSize = 10;
                 }
                 picked.id.label.show = true;
-                picked.id.point.pixelSize = 12;
+                if (picked.id.point) picked.id.point.pixelSize = 12;
                 lastHighlighted = picked.id;
             }
         } else {
             if (lastHighlighted) {
-                lastHighlighted.label.show = false;
-                lastHighlighted.point.pixelSize = 10;
+                if (lastHighlighted.label) lastHighlighted.label.show = false;
+                if (lastHighlighted.point) lastHighlighted.point.pixelSize = 10;
                 lastHighlighted = null;
             }
         }
@@ -844,6 +847,27 @@ function startFlight(route) {
 
     flyState.route = route;
     flyState.active = true;
+
+    // 深中通道航线：模型没加载就先加载，否则沿途只有空海面
+    if ((route.id === 'shenzhong_cruise' || route.id === 'shenzhong_tunnel') && !shenzhongLoaded) {
+        loadShenzhong(null).catch(e => console.warn('深中通道模型加载失败:', e && e.message));
+    }
+
+    // 隧道视角：沉管埋在海床以下，必须切到"潜水模式 + 开挖剖切"才能看见（不抢相机）
+    if (route.id === 'shenzhong_tunnel') {
+        let tries = 0;
+        const enableTrench = () => {
+            tries++;
+            const btn = shenzhongPanel && shenzhongPanel.querySelector('button[data-seabed]');
+            if (btn) {
+                cycleShenzhongSeabed(btn, { target: 2, skipCamera: true });
+                console.log('🛢 隧道视角: 已开启潜水模式 + 开挖剖切');
+                return;
+            }
+            if (tries < 30) setTimeout(enableTrench, 300);
+        };
+        setTimeout(enableTrench, 300);
+    }
     flyState.paused = false;
     flyState.currentSegment = 0;
     flyState.segmentProgress = 0;
@@ -2031,6 +2055,81 @@ function buildPointRoute() {
     };
 }
 
+// ==================== 深中通道内置航线 ====================
+// 航点 [经度, 纬度, 绝对高程(m), 名称]，不做贴地处理（海面本来就是平的）。
+// 高度取值：主塔段抬到 360m 越过 275m 主塔；沉管隧道段降到 110m 贴海掠飞。
+const SHENZHONG_FLIGHT_WAYPOINTS = [
+    [113.6170, 22.5515, 320, '西侧进近'],
+    [113.6231, 22.5538, 300, '横门东水道桥'],
+    [113.6481, 22.5588, 280, '浅滩区非通航孔桥'],
+    [113.6673, 22.5531, 270, '浅滩区非通航孔桥（东）'],
+    [113.6878, 22.5463, 280, '西泄洪区'],
+    [113.7097, 22.5501, 320, '伶仃洋大桥西引桥'],
+    [113.7204, 22.5534, 360, '伶仃洋大桥主塔'],
+    [113.7362, 22.5585, 360, '伶仃洋大桥东塔'],
+    [113.7555, 22.5672, 240, '岛桥结合部'],
+    [113.7644, 22.5727, 150, '西人工岛'],
+    [113.7720, 22.5774, 120, '沉管隧道西口'],
+    [113.7900, 22.5878, 110, '沉管隧道中段'],
+    [113.8080, 22.5981, 110, '沉管隧道东段'],
+    [113.8150, 22.6021, 130, '沉管隧道东口'],
+    [113.8170, 22.6035, 160, '东人工岛'],
+    [113.8270, 22.6080, 220, '东侧连接桥'],
+    [113.8320, 22.6105, 260, '东侧终点']
+];
+
+// 隧道视角：沿沉管轴线低空掠飞（配合潜水模式 + 开挖剖切，才能看到埋在海床下的沉管）
+const SHENZHONG_TUNNEL_WAYPOINTS = [
+    [113.75900, 22.56980, 90, '西人工岛进近'],
+    [113.76518, 22.57349, 50, '沉管西口（E1）'],
+    [113.77282, 22.57788, 45, '沉管段 K1'],
+    [113.78046, 22.58227, 45, '沉管段 K2'],
+    [113.78810, 22.58667, 45, '沉管段 K3'],
+    [113.79574, 22.59106, 45, '沉管段 K4'],
+    [113.80338, 22.59545, 45, '沉管段 K5'],
+    [113.81102, 22.59984, 45, '沉管段 K6'],
+    [113.81611, 22.60277, 50, '沉管东口（E32）'],
+    [113.82050, 22.60520, 90, '东人工岛离场']
+];
+
+// 注册到飞行规划列表（与 KML 路线并列）
+function addShenzhongFlightRoute() {
+    if (flyRoutes.find(r => r.id === 'shenzhong_cruise')) return;
+
+    const buildRoute = (id, name, speed, pts, idPrefix, tail) => {
+        const waypoints = pts.map((w, i) => ({
+            lon: w[0], lat: w[1], height: w[2], name: w[3] || `航点${i + 1}`, index: i
+        }));
+        let total = 0;
+        for (let i = 0; i < waypoints.length - 1; i++) total += llDistM(waypoints[i], waypoints[i + 1]);
+        return {
+            id,
+            name,
+            description: `沿工程轴线 ${waypoints.length} 个航点 · 约 ${(total / 1000).toFixed(1)} 公里 · ${tail}`,
+            speed,
+            waypoints,
+            // 供 HUD 提示与航点标记；originalName 必须唯一，否则实体会撞 id
+            namedPoints: waypoints.map((w, i) => ({
+                name: w.name,
+                lon: w.lon,
+                lat: w.lat,
+                originalName: idPrefix + i,
+                segmentIndex: i,
+                triggered: false
+            }))
+        };
+    };
+
+    flyRoutes.push(buildRoute('shenzhong_cruise', '🌉 深中通道全线巡航', 70,
+        SHENZHONG_FLIGHT_WAYPOINTS, 'szwp-', '海面上空 110~360m'));
+    flyRoutes.push(buildRoute('shenzhong_tunnel', '🛢 沉管隧道低空穿越', 40,
+        SHENZHONG_TUNNEL_WAYPOINTS, 'tuwp-', '低空 45~90m 沿沉管轴线'));
+
+    const list = document.getElementById('flyRouteList');
+    if (list) renderFlyRouteList(list);
+    console.log('🌉 已注册深中通道航线: 全线巡航 + 沉管隧道低空穿越');
+}
+
 // KML路线专用的飞行初始化
 async function initKMLRoute() {
     try {
@@ -2141,6 +2240,15 @@ let shenzhongSeabedState = 0;      // 0 关 / 1 真实海床 / 2 开挖剖切
 let shenzhongSeabedPrimitives = { real: null, trench: null };
 let shenzhongSeabedLoading = null;
 
+// 🏔 垂向夸张：只放大水下部分 (h < 0)，水面以上的桥塔/人工岛保持原样。
+// 海底真实高差 0~-21m 摊在 20km 尺度上几乎看不出起伏，放大后地形才明显。
+// 海床 mesh、隧道实体、桥墩水下段、开挖槽同步放大，保持相对埋深关系不变。
+let seabedExaggeration = 3.0;
+let shenzhongCzmlRaw = null;       // 原始 CZML JSON 缓存（夸张倍数变化时重载用）
+let shenzhongSeabedMeshes = null;  // 已加载的 mesh 原始数据缓存（夸张倍数变化时重建用）
+let shenzhongExagTimer = null;
+let shenzhongReloadToken = 0;
+
 // 🌊 潜水模式裁剪配置（可通过滑杆动态调整）
 const DIVING_CONFIG = {
     topClipZ: 0,       // 上裁剪面高程(m)，裁掉海面及以上
@@ -2161,10 +2269,10 @@ const SHENZHONG_VIEWS = {
     '隧道特写': [113.7690, 22.5760, -500, -400, 80]
 };
 
-// ENU 局部坐标 → 世界坐标相机，方向朝向目标点
-function lookAtShenzhong(lon, lat, ex, ey, ez) {
+// ENU 局部坐标 → 世界坐标相机，方向朝向目标点（targetH: 目标高程，默认海面 0）
+function lookAtShenzhong(lon, lat, ex, ey, ez, targetH) {
     const C = Cesium;
-    const target = C.Cartesian3.fromDegrees(lon, lat, 0);
+    const target = C.Cartesian3.fromDegrees(lon, lat, targetH || 0);
     const enu = C.Transforms.eastNorthUpToFixedFrame(target);
     const pos = C.Matrix4.multiplyByPoint(enu, new C.Cartesian3(ex, ey, ez), new C.Cartesian3());
     const dir = C.Cartesian3.normalize(C.Cartesian3.subtract(target, pos, new C.Cartesian3()), new C.Cartesian3());
@@ -2219,6 +2327,7 @@ function ensureShenzhongPanel() {
     // 真实海底三态按钮（关 / 真实海床 / 开挖剖切）
     const seabedBtn = document.createElement('button');
     seabedBtn.textContent = SEABED_STATE_LABELS[0];
+    seabedBtn.dataset.seabed = '1';
     seabedBtn.title = '真实海底 DEM（海图水深基准，垂直基准未严格换算，非工程用途）';
     seabedBtn.style.cssText = 'background:rgba(16,36,60,.9);color:#cfe0f5;border:1px solid rgba(90,150,220,.45);' +
         'border-radius:6px;padding:6px 11px;font-size:12px;cursor:pointer;';
@@ -2267,6 +2376,31 @@ function ensureShenzhongPanel() {
     ctrlRow.appendChild(bdLabel);
     panel.appendChild(ctrlRow);
 
+    // 垂向夸张滑杆（只放大水面以下部分，海床起伏更明显）
+    const exagRow = document.createElement('div');
+    exagRow.style.cssText = 'display:flex;gap:10px;align-items:center;justify-content:center;font-size:11px;color:#a8c4e0;padding:0 4px;';
+    const exagLabel = document.createElement('span');
+    exagLabel.textContent = '垂向夸张:';
+    const exagSlider = document.createElement('input');
+    exagSlider.type = 'range';
+    exagSlider.min = 1; exagSlider.max = 10; exagSlider.step = 0.5;
+    exagSlider.value = seabedExaggeration;
+    exagSlider.title = '仅放大水面以下部分；海床、隧道、桥墩水下段同步放大，相对埋深关系不变';
+    exagSlider.style.cssText = 'width:120px;accent-color:#e0a75a;';
+    const exagVal = document.createElement('span');
+    exagVal.textContent = seabedExaggeration.toFixed(1) + '×';
+    exagVal.style.cssText = 'color:#ffd479;min-width:36px;text-align:right;';
+    exagSlider.oninput = () => {
+        const v = parseFloat(exagSlider.value);
+        exagVal.textContent = v.toFixed(1) + '×';
+        clearTimeout(shenzhongExagTimer);
+        shenzhongExagTimer = setTimeout(() => applySeabedExaggeration(v), 350);
+    };
+    exagRow.appendChild(exagLabel);
+    exagRow.appendChild(exagSlider);
+    exagRow.appendChild(exagVal);
+    panel.appendChild(exagRow);
+
     document.body.appendChild(panel);
     shenzhongPanel = panel;
     return panel;
@@ -2278,7 +2412,10 @@ async function loadShenzhong() {
     // 首次加载
     if (!shenzhongLoaded) {
         try {
-            const ds = await Cesium.CzmlDataSource.load('data/shenzhong.czml');
+            // 先取原始 JSON 缓存，再按当前垂向夸张倍数改写高程后加载
+            const resp = await fetch('data/shenzhong.czml');
+            shenzhongCzmlRaw = JSON.parse((await resp.text()).replace(/^\uFEFF/, ''));
+            const ds = await loadShenzhongCzmlWithExaggeration(seabedExaggeration);
             viewer.dataSources.add(ds);
             ds.show = true;
             shenzhongDataSource = ds;
@@ -2286,37 +2423,9 @@ async function loadShenzhong() {
             if (btn) btn.classList.add('active');
             ensureShenzhongPanel().style.display = 'flex';
 
-            // === 创建隧道顶部土体覆盖层 ===
-            // 找 poly-008 (海底隧道沉管段), 用它的 footprint 加一层半透明土色 polygon
-            // 从 bottomClipZ 到隧道顶板(-22m), 表现"隧道埋在土里面"
-            try {
-                const tunnel = ds.entities.getById('poly-008');
-                if (tunnel && tunnel.polygon) {
-                    // positions 是 PolygonHierarchy, 取 positions 属性下的 Cartesian3 数组
-                    const posProp = tunnel.polygon.positions;
-                    // CzmlDataSource 加载后是 ConstantProperty, 用 getValue() 取数组
-                    const cartPos = posProp && posProp.getValue(Cesium.JulianDate.now());
-                    if (cartPos && cartPos.length > 0) {
-                        const soilCol = Cesium.Color.fromCssColorString('#8b5a2b').withAlpha(0.45);
-                        shenzhongSoilEntity = viewer.entities.add({
-                            name: '隧道土体覆盖层',
-                            polygon: {
-                                hierarchy: cartPos,
-                                height: -21.0,           // 隧道顶板(-22m)以上一点点
-                                extrudedHeight: -5.0,     // 到海床参考面(-5m), 覆盖约 16m 土厚
-                                material: soilCol,
-                                outline: false,
-                                show: true
-                            }
-                        });
-                        console.log('🟤 土体覆盖层已创建 (poly-008 footprint, -21m → -5m)');
-                    }
-                }
-            } catch (e) {
-                console.warn('土体覆盖层创建跳过:', e && e.message);
-            }
+            createShenzhongSoilLayer(ds);
 
-            console.log(`✅ 深中通道模型已加载: ${ds.entities.values.length} 个实体`);
+            console.log(`✅ 深中通道模型已加载: ${ds.entities.values.length} 个实体 (垂向夸张 ${seabedExaggeration}×)`);
             viewer.flyTo(ds, { duration: 2.5 });
         } catch (e) {
             console.error('深中通道模型加载失败:', e);
@@ -2331,6 +2440,162 @@ async function loadShenzhong() {
     shenzhongDataSource.show = next;
     if (btn) btn.classList.toggle('active', next);
     ensureShenzhongPanel().style.display = next ? 'flex' : 'none';
+}
+
+// ==================== 🏔 垂向夸张 ====================
+// 规则: 只放大水面以下 (h < 0)，水面以上原样。
+// 这是一次分段线性抬升, 水下所有几何（海床/隧道/桥墩水下段/开挖槽）按同一倍数缩放,
+// 因此水下相对埋深关系完全保持不变, 不会出现"隧道浮在海床上方"的错误。
+
+function exagH(h) {
+    return (typeof h === 'number' && h < 0) ? h * seabedExaggeration : h;
+}
+
+// 就地改写一份 CZML JSON 数组中的所有高程
+function applyVerticalExaggeration(czml, k) {
+    const ex = h => (typeof h === 'number' && h < 0) ? h * k : h;
+
+    // cartographicDegrees 两种结构:
+    //   常量   [lon, lat, h, lon, lat, h, ...]            → 长度 % 3 === 0
+    //   采样   [time, lon, lat, h, time, lon, lat, h, ...] → 长度 % 4 === 1 且首元素为字符串
+    function scaleCd(arr) {
+        if (!Array.isArray(arr) || arr.length < 3) return;
+        if (typeof arr[0] === 'number' && arr.length % 3 === 0) {
+            for (let i = 2; i < arr.length; i += 3) arr[i] = ex(arr[i]);
+        } else if (typeof arr[0] === 'string' && (arr.length - 1) % 4 === 0) {
+            for (let i = 3; i < arr.length; i += 4) arr[i] = ex(arr[i]);
+        }
+    }
+
+    for (const pk of czml) {
+        if (!pk || typeof pk !== 'object') continue;
+        const cd = pk.position && pk.position.cartographicDegrees;
+        const cyl = pk.cylinder;
+
+        // 圆柱（桥墩等）: 中心高程与竖向长度一起换算, 保证底面/顶面对应关系不变
+        if (cyl && typeof cyl.length === 'number' && Array.isArray(cd) && cd.length === 3) {
+            const h = cd[2];
+            const top = h + cyl.length / 2;
+            const bottom = h - cyl.length / 2;
+            const nt = ex(top), nb = ex(bottom);
+            cyl.length = Math.abs(nt - nb);
+            cd[2] = (nt + nb) / 2;
+        } else if (cd) {
+            scaleCd(cd);
+        }
+
+        const poly = pk.polygon;
+        if (poly) {
+            if (poly.positions && poly.positions.cartographicDegrees) scaleCd(poly.positions.cartographicDegrees);
+            if (typeof poly.height === 'number') poly.height = ex(poly.height);
+            if (typeof poly.extrudedHeight === 'number') poly.extrudedHeight = ex(poly.extrudedHeight);
+        }
+
+        const line = pk.polyline;
+        if (line && line.positions && line.positions.cartographicDegrees) scaleCd(line.positions.cartographicDegrees);
+    }
+}
+
+// 用缓存的原始 JSON 生成一份夸张后的数据源
+async function loadShenzhongCzmlWithExaggeration(k) {
+    const clone = JSON.parse(JSON.stringify(shenzhongCzmlRaw));
+    applyVerticalExaggeration(clone, k);
+    return Cesium.CzmlDataSource.load(clone);
+}
+
+// 隧道顶部土体覆盖层（基于 poly-008 footprint）
+function createShenzhongSoilLayer(ds) {
+    try {
+        const tunnel = ds.entities.getById('poly-008');
+        if (!tunnel || !tunnel.polygon) return;
+        // CZML 的 polygon.positions 会映射到 PolygonGraphics.hierarchy（不是 .positions）
+        const hier = tunnel.polygon.hierarchy && tunnel.polygon.hierarchy.getValue(Cesium.JulianDate.now());
+        const cartPos = hier && hier.positions;
+        if (!cartPos || cartPos.length === 0) return;
+        shenzhongSoilEntity = viewer.entities.add({
+            name: '隧道土体覆盖层',
+            polygon: {
+                hierarchy: cartPos,
+                height: exagH(-21.0),        // 隧道顶板(-22m)以上一点点
+                extrudedHeight: exagH(-5.0), // 到海床参考面(-5m), 覆盖约 16m 土厚
+                material: Cesium.Color.fromCssColorString('#8b5a2b').withAlpha(0.45),
+                outline: false,
+                show: true
+            }
+        });
+        console.log(`🟤 土体覆盖层已创建 (poly-008 footprint, ${exagH(-21.0).toFixed(0)}m → ${exagH(-5.0).toFixed(0)}m)`);
+    } catch (e) {
+        console.warn('土体覆盖层创建跳过:', e && e.message);
+    }
+}
+
+// 垂向夸张变化后重载模型（保留 dataSource 的显示状态）
+async function reloadShenzhongCzml(k) {
+    if (!shenzhongCzmlRaw || !shenzhongLoaded) return;
+    const token = ++shenzhongReloadToken;
+    const wasShown = shenzhongDataSource ? shenzhongDataSource.show : true;
+
+    if (shenzhongSoilEntity) { viewer.entities.remove(shenzhongSoilEntity); shenzhongSoilEntity = null; }
+    if (shenzhongDataSource) { viewer.dataSources.remove(shenzhongDataSource, true); shenzhongDataSource = null; }
+
+    const ds = await loadShenzhongCzmlWithExaggeration(k);
+    if (token !== shenzhongReloadToken) return;   // 期间又改了倍数，丢弃这次结果
+    viewer.dataSources.add(ds);
+    ds.show = wasShown;
+    shenzhongDataSource = ds;
+    createShenzhongSoilLayer(ds);
+    console.log(`🏔 模型已按 ${k}× 垂向夸张重载: ${ds.entities.values.length} 个实体`);
+}
+
+// 统一入口：滑杆变化时调用
+function applySeabedExaggeration(k) {
+    seabedExaggeration = k;
+    rebuildSeabedPrimitives();                       // 海床 / 开挖槽 mesh 重建
+    reloadShenzhongCzml(k).catch(e => console.error('🏔 垂向夸张重载失败:', e));
+}
+
+// 由夸张后的 ECEF 顶点重算顶点法线（高程放大后坡度改变，必须重算否则光照照旧平坦）
+function computeVertexNormals(positions, indices) {
+    const nv = positions.length / 3;
+    const acc = new Float64Array(nv * 3);
+    const nt = indices.length / 3;
+    for (let t = 0; t < nt; t++) {
+        const a = indices[t * 3] * 3, b = indices[t * 3 + 1] * 3, c = indices[t * 3 + 2] * 3;
+        const ux = positions[b] - positions[a];
+        const uy = positions[b + 1] - positions[a + 1];
+        const uz = positions[b + 2] - positions[a + 2];
+        const vx = positions[c] - positions[a];
+        const vy = positions[c + 1] - positions[a + 1];
+        const vz = positions[c + 2] - positions[a + 2];
+        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        acc[a] += nx; acc[a + 1] += ny; acc[a + 2] += nz;
+        acc[b] += nx; acc[b + 1] += ny; acc[b + 2] += nz;
+        acc[c] += nx; acc[c + 1] += ny; acc[c + 2] += nz;
+    }
+    const out = new Float32Array(nv * 3);
+    for (let i = 0; i < nv; i++) {
+        const x = acc[i * 3], y = acc[i * 3 + 1], z = acc[i * 3 + 2];
+        const len = Math.sqrt(x * x + y * y + z * z);
+        if (len < 1e-12) { out[i * 3 + 2] = 1; continue; }
+        out[i * 3] = x / len; out[i * 3 + 1] = y / len; out[i * 3 + 2] = z / len;
+    }
+    return out;
+}
+
+function disposeSeabedPrimitives() {
+    ['real', 'trench'].forEach(key => {
+        const p = shenzhongSeabedPrimitives[key];
+        if (p) { viewer.scene.primitives.remove(p); shenzhongSeabedPrimitives[key] = null; }
+    });
+}
+
+function rebuildSeabedPrimitives() {
+    if (!shenzhongSeabedMeshes) return;
+    disposeSeabedPrimitives();
+    shenzhongSeabedPrimitives.real = buildSeabedPrimitive(shenzhongSeabedMeshes.real);
+    shenzhongSeabedPrimitives.trench = buildSeabedPrimitive(shenzhongSeabedMeshes.trench);
+    shenzhongSeabedPrimitives.real.show = shenzhongSeabedState === 1;
+    shenzhongSeabedPrimitives.trench.show = shenzhongSeabedState === 2;
 }
 
 // ==================== 🌊 潜水模式裁剪系统 ====================
@@ -2423,49 +2688,166 @@ function toggleShenzhongDivingMode(diveBtn) {
 // 注意: Primitive 不受 globe.clippingPlanes 裁剪, 但位于真实水深 (0~-21m),
 //       常态下被海面遮住, 潜水模式裁掉海面后可见。
 
-function buildSeabedPrimitive(mesh, color) {
+// 等深带宽度 (m) 与配色（浅滩 → 深槽），颜色按"真实深度"取，不随垂向夸张变化
+const SEABED_BAND_STEP = 1.5;
+const SEABED_RAMP = [
+    [0,  '#eadfb0'],
+    [2,  '#cdd79c'],
+    [4,  '#9cc6a5'],
+    [7,  '#62abaa'],
+    [10, '#3f8aa8'],
+    [14, '#2b628c'],
+    [18, '#1e486f'],
+    [21, '#173a5c']
+];
+
+function seabedRampColor(depthAbs) {
+    let a = SEABED_RAMP[0];
+    let b = SEABED_RAMP[SEABED_RAMP.length - 1];
+    for (let i = 0; i < SEABED_RAMP.length - 1; i++) {
+        if (depthAbs >= SEABED_RAMP[i][0] && depthAbs <= SEABED_RAMP[i + 1][0]) {
+            a = SEABED_RAMP[i]; b = SEABED_RAMP[i + 1];
+            break;
+        }
+    }
+    const t = Math.min(1, Math.max(0, (depthAbs - a[0]) / Math.max(1e-6, b[0] - a[0])));
+    return Cesium.Color.lerp(
+        Cesium.Color.fromCssColorString(a[1]),
+        Cesium.Color.fromCssColorString(b[1]),
+        t, new Cesium.Color()
+    );
+}
+
+// JSON 里 indices 是 [[i,j,k], ...] 三元组嵌套；直接 new Uint32Array(嵌套) 会全部变 0
+function getFlatIndices(mesh) {
+    if (mesh.__flatIdx) return mesh.__flatIdx;
+    const raw = mesh.indices;
+    mesh.__flatIdx = Array.isArray(raw[0]) ? new Uint32Array(raw.flat()) : new Uint32Array(raw);
+    return mesh.__flatIdx;
+}
+
+// 按三角形平均真实深度分带，缓存每带的顶点/索引映射（与垂向夸张无关，只需算一次）
+function prepareSeabedBands(mesh) {
+    if (mesh.__bands) return mesh.__bands;
+    const flat = getFlatIndices(mesh);
+    const triCount = flat.length / 3;
+    const tris = [];
+    const maps = [];
+    const maxDepth = Math.max(1, -Math.min(...mesh.positions.map(p => p[2])));
+    const bandCount = Math.ceil(maxDepth / SEABED_BAND_STEP) + 1;
+
+    for (let t = 0; t < triCount; t++) {
+        const a = flat[t * 3], b = flat[t * 3 + 1], c = flat[t * 3 + 2];
+        const depthAbs = -(mesh.positions[a][2] + mesh.positions[b][2] + mesh.positions[c][2]) / 3;
+        let band = Math.floor(Math.max(0, depthAbs) / SEABED_BAND_STEP);
+        if (band < 0) band = 0;
+        if (band >= bandCount) band = bandCount - 1;
+        if (!tris[band]) { tris[band] = []; maps[band] = new Map(); }
+        const m = maps[band];
+        for (const g of [a, b, c]) {
+            if (!m.has(g)) m.set(g, m.size);
+            tris[band].push(m.get(g));
+        }
+    }
+
+    const bands = [];
+    for (let b = 0; b < tris.length; b++) {
+        if (!tris[b] || tris[b].length === 0) continue;
+        const gids = new Uint32Array(maps[b].size);
+        for (const [g, l] of maps[b]) gids[l] = g;
+        bands.push({
+            depthAbs: (b + 0.5) * SEABED_BAND_STEP,
+            localIndices: new Uint32Array(tris[b]),
+            globalIds: gids
+        });
+    }
+    mesh.__bands = bands;
+    return bands;
+}
+
+// 低角度斜射光：海床极平缓，垂直打光看不出起伏，从西北 42° 斜射才能拉出明暗
+let seabedLightApplied = false;
+function applySeabedLowLight() {
+    if (seabedLightApplied) return;
+    seabedLightApplied = true;
+    try {
+        const C = Cesium;
+        const enu = C.Transforms.eastNorthUpToFixedFrame(
+            C.Cartesian3.fromDegrees(113.79, 22.58, 0));
+        const el = C.Math.toRadians(42);      // 仰角
+        const c = Math.cos(el);
+        // 光来自西北 → 传播方向指向东南 (+east, -north)、向下 (-up)
+        const local = new C.Cartesian3(0.7071 * c, -0.7071 * c, -Math.sin(el));
+        const dir = C.Matrix4.multiplyByPointAsVector(enu, local, new C.Cartesian3());
+        C.Cartesian3.normalize(dir, dir);
+        viewer.scene.light = new C.DirectionalLight({ direction: dir });
+        console.log('💡 已切换为低角度斜射光（西北 42°），提升海床起伏辨识度');
+    } catch (e) {
+        console.warn('低角度光照设置跳过:', e && e.message);
+    }
+}
+
+function buildSeabedPrimitive(mesh) {
     const C = Cesium;
-    // 顶点: lon/lat/h → Cartesian3 (ECEF)
+    // 顶点: lon/lat/h → Cartesian3 (ECEF); 高程按垂向夸张倍数放大 (海床全在水下, 必为负值)
     const n = mesh.positions.length;
     const cartesians = new Array(n);
     const positions = new Float64Array(n * 3);
+    const k = seabedExaggeration;
     for (let i = 0; i < n; i++) {
         const p = mesh.positions[i];
-        const c = C.Cartesian3.fromDegrees(p[0], p[1], p[2]);
+        const h = p[2] < 0 ? p[2] * k : p[2];
+        const c = C.Cartesian3.fromDegrees(p[0], p[1], h);
         cartesians[i] = c;
         positions[i * 3] = c.x; positions[i * 3 + 1] = c.y; positions[i * 3 + 2] = c.z;
     }
-    // 法线: Python 端已算好 ECEF 单位法线; 加载时强制归一化 (Cesium octEncode 要求严格单位向量)
-    const nrm = mesh.normals;
-    const normals = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-        const nx = nrm[i][0], ny = nrm[i][1], nz = nrm[i][2];
-        const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
-        if (len < 1e-4) { normals[i * 3] = 0; normals[i * 3 + 1] = 0; normals[i * 3 + 2] = 1; continue; }
-        normals[i * 3] = nx / len; normals[i * 3 + 1] = ny / len; normals[i * 3 + 2] = nz / len;
-    }
-    const geometry = new C.Geometry({
-        attributes: {
-            position: new C.GeometryAttribute({
-                componentDatatype: C.ComponentDatatype.DOUBLE,
-                componentsPerAttribute: 3,
-                values: positions
-            }),
-            normal: new C.GeometryAttribute({
-                componentDatatype: C.ComponentDatatype.FLOAT,
-                componentsPerAttribute: 3,
-                values: normals
-            })
-        },
-        indices: new Uint32Array(mesh.indices),
-        primitiveType: C.PrimitiveType.TRIANGLES,
-        boundingSphere: C.BoundingSphere.fromPoints(cartesians)
-    });
-    return viewer.scene.primitives.add(new C.Primitive({
-        geometryInstances: new C.GeometryInstance({
+    // 法线: 高程被放大后坡度改变, 必须按夸张后的顶点重算, 否则光照仍是平坦的
+    const flatIdx = getFlatIndices(mesh);
+    const normalsAll = computeVertexNormals(positions, flatIdx);
+
+    // 按等深带拆成多个 GeometryInstance, 每个带一种颜色 → 等深线分层效果
+    const bands = prepareSeabedBands(mesh);
+    const instances = [];
+    for (const band of bands) {
+        const m = band.globalIds.length;
+        const bp = new Float64Array(m * 3);
+        const bn = new Float32Array(m * 3);
+        for (let i = 0; i < m; i++) {
+            const g = band.globalIds[i];
+            bp[i * 3] = positions[g * 3];
+            bp[i * 3 + 1] = positions[g * 3 + 1];
+            bp[i * 3 + 2] = positions[g * 3 + 2];
+            bn[i * 3] = normalsAll[g * 3];
+            bn[i * 3 + 1] = normalsAll[g * 3 + 1];
+            bn[i * 3 + 2] = normalsAll[g * 3 + 2];
+        }
+        const geometry = new C.Geometry({
+            attributes: {
+                position: new C.GeometryAttribute({
+                    componentDatatype: C.ComponentDatatype.DOUBLE,
+                    componentsPerAttribute: 3,
+                    values: bp
+                }),
+                normal: new C.GeometryAttribute({
+                    componentDatatype: C.ComponentDatatype.FLOAT,
+                    componentsPerAttribute: 3,
+                    values: bn
+                })
+            },
+            indices: band.localIndices,
+            primitiveType: C.PrimitiveType.TRIANGLES,
+            boundingSphere: C.BoundingSphere.fromVertices(bp)
+        });
+        instances.push(new C.GeometryInstance({
             geometry: geometry,
-            attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(color) }
-        }),
+            attributes: { color: C.ColorGeometryInstanceAttribute.fromColor(seabedRampColor(band.depthAbs)) }
+        }));
+    }
+
+    applySeabedLowLight();
+
+    return viewer.scene.primitives.add(new C.Primitive({
+        geometryInstances: instances,
         appearance: new C.PerInstanceColorAppearance({ flat: false, translucent: false }),
         asynchronous: false,       // 关键: 主线程合并几何, 绕开 Workers 目录里带归一化校验的旧 worker build
         compressVertices: false,   // 跳过 octEncode 法线压缩
@@ -2483,15 +2865,22 @@ function applySeabedUi(btn) {
     btn.style.color = on ? (trench ? '#ffe9c2' : '#d4ffdd') : '#cfe0f5';
 }
 
-function cycleShenzhongSeabed(btn) {
+function cycleShenzhongSeabed(btn, opts) {
     const C = Cesium;
+
+    // opts.target: 直接切到指定状态（飞行航线调用）；opts.skipCamera: 不抢相机（飞行中由跟随视角接管）
+    const targetState = (opts && typeof opts.target === 'number') ? opts.target : null;
+    const skipCamera = !!(opts && opts.skipCamera);
 
     // 优先加载 gzip 版 mesh（体积约为 JSON 的 1/4），浏览器原生 DecompressionStream 解压
     // 不支持或加载失败时自动回退原 JSON（本机/旧浏览器场景）
+    // 重新生成 mesh 后要同步改 SEABED_DATA_VER，否则浏览器可能用旧缓存
+    const SEABED_DATA_VER = 2;
     async function loadSeabedJson(base) {
+        const q = `?v=${SEABED_DATA_VER}`;
         if (typeof DecompressionStream === 'function') {
             try {
-                const resp = await fetch(`data/${base}.json.gz`);
+                const resp = await fetch(`data/${base}.json.gz${q}`);
                 if (resp.ok) {
                     const buf = await resp.arrayBuffer();
                     const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
@@ -2502,11 +2891,11 @@ function cycleShenzhongSeabed(btn) {
                 console.warn(`🛢 ${base}.json.gz 解压失败, 回退原 JSON:`, e && e.message);
             }
         }
-        const resp = await fetch(`data/${base}.json`);
+        const resp = await fetch(`data/${base}.json${q}`);
         return resp.json();
     }
 
-    shenzhongSeabedState = (shenzhongSeabedState + 1) % 3;
+    shenzhongSeabedState = (targetState !== null) ? targetState : (shenzhongSeabedState + 1) % 3;
 
     const apply = () => {
         if (shenzhongSeabedPrimitives.real) shenzhongSeabedPrimitives.real.show = shenzhongSeabedState === 1;
@@ -2519,10 +2908,10 @@ function cycleShenzhongSeabed(btn) {
         const diveBtnEl = shenzhongPanel && shenzhongPanel.querySelector('button[data-diving]');
         toggleShenzhongDivingMode(diveBtnEl || null);
     }
-    // 切到开挖剖切时, 自动飞到隧道特写, 直接看到走廊里的隧道
-    if (shenzhongSeabedState === 2) {
+    // 切到开挖剖切时, 自动飞到隧道特写, 直接看到走廊里的隧道（飞行中跳过, 交给跟随相机）
+    if (shenzhongSeabedState === 2 && !skipCamera) {
         const v = SHENZHONG_VIEWS['隧道特写'];
-        lookAtShenzhong(v[0], v[1], v[2], v[3], v[4]);
+        lookAtShenzhong(v[0], v[1], v[2], v[3], v[4], exagH(-30));
     }
 
     if (shenzhongSeabedState === 0) { apply(); console.log('🛢 真实海底: 关闭'); return; }
@@ -2534,11 +2923,10 @@ function cycleShenzhongSeabed(btn) {
             loadSeabedJson('seabed_real'),
             loadSeabedJson('seabed_trench')
         ]).then(([real, trench]) => {
-            const color = C.Color.fromCssColorString('#3a7ca8');
-            shenzhongSeabedPrimitives.real = buildSeabedPrimitive(real, color);
-            shenzhongSeabedPrimitives.trench = buildSeabedPrimitive(trench, color);
+            shenzhongSeabedMeshes = { real, trench };
+            rebuildSeabedPrimitives();
             console.log(`🛢 真实海底 mesh 已加载: 真实 ${real.meta.vertexCount}顶点/${real.meta.triangleCount}三角, ` +
-                `剖切 ${trench.meta.vertexCount}顶点 (基准修正 ${real.meta.cdOffset}m, ${real.meta.datumNote})`);
+                `剖切 ${trench.meta.vertexCount}顶点 (基准修正 ${real.meta.cdOffset}m, 垂向夸张 ${seabedExaggeration}×, ${real.meta.datumNote})`);
             shenzhongSeabedLoading = null;
             apply();
         }).catch(err => {
