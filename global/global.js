@@ -239,6 +239,9 @@ function postInit() {
     // 初始化交互功能
     initInteractions();
     
+    // 本地数据导入工具栏按钮（B 方案：数据不上云，用户本地选择）
+    setupImportDataButton();
+    
     // 定位到初始位置
     if (initCenter && initCenter.length >= 4) {
         const [lon, lat, height, pitch] = initCenter;
@@ -2234,18 +2237,18 @@ let shenzhongPanel = null;
 let shenzhongDivingMode = false;
 let shenzhongSoilEntity = null;   // 隧道顶部土体覆盖层
 
-// 🛢 真实海底 DEM（data/build_seabed_mesh.py 生成；海图水深基准，垂直基准未严格换算，非工程用途）
+// 🛢 真实海底 DEM（本地导入，不再远程 fetch；详见 importSeabedMeshFromFile）
 const SEABED_STATE_LABELS = ['🛢 真实海底（关）', '🛢 真实海床', '⛏ 开挖剖切'];
 let shenzhongSeabedState = 0;      // 0 关 / 1 真实海床 / 2 开挖剖切
 let shenzhongSeabedPrimitives = { real: null, trench: null };
-let shenzhongSeabedLoading = null;
+// 按需单文件加载：real / trench 各一个槽位，用户导入后填值
+let shenzhongSeabedMeshes = { real: null, trench: null };
 
 // 🏔 垂向夸张：只放大水下部分 (h < 0)，水面以上的桥塔/人工岛保持原样。
 // 海底真实高差 0~-21m 摊在 20km 尺度上几乎看不出起伏，放大后地形才明显。
 // 海床 mesh、隧道实体、桥墩水下段、开挖槽同步放大，保持相对埋深关系不变。
 let seabedExaggeration = 3.0;
 let shenzhongCzmlRaw = null;       // 原始 CZML JSON 缓存（夸张倍数变化时重载用）
-let shenzhongSeabedMeshes = null;  // 已加载的 mesh 原始数据缓存（夸张倍数变化时重建用）
 let shenzhongExagTimer = null;
 let shenzhongReloadToken = 0;
 
@@ -2590,12 +2593,17 @@ function disposeSeabedPrimitives() {
 }
 
 function rebuildSeabedPrimitives() {
-    if (!shenzhongSeabedMeshes) return;
-    disposeSeabedPrimitives();
-    shenzhongSeabedPrimitives.real = buildSeabedPrimitive(shenzhongSeabedMeshes.real);
-    shenzhongSeabedPrimitives.trench = buildSeabedPrimitive(shenzhongSeabedMeshes.trench);
-    shenzhongSeabedPrimitives.real.show = shenzhongSeabedState === 1;
-    shenzhongSeabedPrimitives.trench.show = shenzhongSeabedState === 2;
+    // 按需重建：只重建已加载 mesh 的那一侧，因为 real / trench 现在是按需单独拉的
+    const rebuildOne = (key) => {
+        if (!shenzhongSeabedMeshes[key]) return;
+        if (shenzhongSeabedPrimitives[key]) {
+            viewer.scene.primitives.remove(shenzhongSeabedPrimitives[key]);
+        }
+        shenzhongSeabedPrimitives[key] = buildSeabedPrimitive(shenzhongSeabedMeshes[key]);
+        shenzhongSeabedPrimitives[key].show = (key === 'real') ? (shenzhongSeabedState === 1) : (shenzhongSeabedState === 2);
+    };
+    rebuildOne('real');
+    rebuildOne('trench');
 }
 
 // ==================== 🌊 潜水模式裁剪系统 ====================
@@ -2872,29 +2880,6 @@ function cycleShenzhongSeabed(btn, opts) {
     const targetState = (opts && typeof opts.target === 'number') ? opts.target : null;
     const skipCamera = !!(opts && opts.skipCamera);
 
-    // 优先加载 gzip 版 mesh（体积约为 JSON 的 1/4），浏览器原生 DecompressionStream 解压
-    // 不支持或加载失败时自动回退原 JSON（本机/旧浏览器场景）
-    // 重新生成 mesh 后要同步改 SEABED_DATA_VER，否则浏览器可能用旧缓存
-    const SEABED_DATA_VER = 2;
-    async function loadSeabedJson(base) {
-        const q = `?v=${SEABED_DATA_VER}`;
-        if (typeof DecompressionStream === 'function') {
-            try {
-                const resp = await fetch(`data/${base}.json.gz${q}`);
-                if (resp.ok) {
-                    const buf = await resp.arrayBuffer();
-                    const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
-                    return JSON.parse(await new Response(stream).text());
-                }
-                console.warn(`🛢 ${base}.json.gz 不存在(${resp.status}), 回退原 JSON`);
-            } catch (e) {
-                console.warn(`🛢 ${base}.json.gz 解压失败, 回退原 JSON:`, e && e.message);
-            }
-        }
-        const resp = await fetch(`data/${base}.json${q}`);
-        return resp.json();
-    }
-
     shenzhongSeabedState = (targetState !== null) ? targetState : (shenzhongSeabedState + 1) % 3;
 
     const apply = () => {
@@ -2903,42 +2888,133 @@ function cycleShenzhongSeabed(btn, opts) {
         applySeabedUi(btn);
     };
 
-    // 真实海床在海面之下: 若潜水模式未开, 自动开启, 否则用户什么都看不到
+    // 真实海床在海面之下: 若潜水模式未开, 自动开启
     if (shenzhongSeabedState !== 0 && !shenzhongDivingMode) {
         const diveBtnEl = shenzhongPanel && shenzhongPanel.querySelector('button[data-diving]');
         toggleShenzhongDivingMode(diveBtnEl || null);
     }
-    // 切到开挖剖切时, 自动飞到隧道特写, 直接看到走廊里的隧道（飞行中跳过, 交给跟随相机）
+    // 切到开挖剖切时, 自动飞到隧道特写（飞行中跳过, 交给跟随相机）
     if (shenzhongSeabedState === 2 && !skipCamera) {
         const v = SHENZHONG_VIEWS['隧道特写'];
         lookAtShenzhong(v[0], v[1], v[2], v[3], v[4], exagH(-30));
     }
 
-    if (shenzhongSeabedState === 0) { apply(); console.log('🛢 真实海底: 关闭'); return; }
-    if (shenzhongSeabedPrimitives.real) { apply(); return; }
-
-    if (!shenzhongSeabedLoading) {
-        console.log('🛢 正在加载真实海底 mesh...');
-        shenzhongSeabedLoading = Promise.all([
-            loadSeabedJson('seabed_real'),
-            loadSeabedJson('seabed_trench')
-        ]).then(([real, trench]) => {
-            shenzhongSeabedMeshes = { real, trench };
-            rebuildSeabedPrimitives();
-            console.log(`🛢 真实海底 mesh 已加载: 真实 ${real.meta.vertexCount}顶点/${real.meta.triangleCount}三角, ` +
-                `剖切 ${trench.meta.vertexCount}顶点 (基准修正 ${real.meta.cdOffset}m, 垂向夸张 ${seabedExaggeration}×, ${real.meta.datumNote})`);
-            shenzhongSeabedLoading = null;
-            apply();
-        }).catch(err => {
-            console.error('🛢 真实海底 mesh 加载失败:', err);
-            shenzhongSeabedLoading = null;
-            shenzhongSeabedState = 0;
-            applySeabedUi(btn);
-        });
-    } else {
-        // 上一轮加载还在进行, 完成后按最新状态应用
-        shenzhongSeabedLoading.then(apply).catch(() => {});
+    if (shenzhongSeabedState === 0) {
+        apply();
+        console.log('🛢 真实海底: 关闭');
+        return;
     }
+
+    // B 方案：完全走本地导入，不再 fetch。未导入 → 触发文件选择；已导入 → 直接显隐
+    const need = shenzhongSeabedState === 1 ? 'real' : 'trench';
+
+    if (!shenzhongSeabedMeshes[need]) {
+        const btnTitle = need === 'real' ? '真实海床' : '开挖剖切';
+        if (btn) {
+            btn.title = `⚠ 未导入 ${btnTitle} 数据 — 点击工具栏 📂 导入`;
+            btn.style.background = 'rgba(60, 60, 20, .9)';
+            btn.style.borderColor = 'rgba(240, 200, 60, .5)';
+            btn.style.color = '#ffecc0';
+        }
+        console.warn(`🛢 ${btnTitle} 数据未导入 — 请点工具栏 📂 导入 seabed_${need}.json.gz`);
+        // 自动唤起文件选择框，让用户不用再手动点工具栏按钮
+        const input = document.getElementById('seabedFileInput');
+        if (input) { input.value = ''; input.click(); }
+        // 状态暂不真的切过去，等导入完成后由导入逻辑重新 apply
+        shenzhongSeabedState = 0;
+        apply();
+        return;
+    }
+
+    apply();
+}
+
+// ==================== 📂 本地数据导入（B 方案：完全绕开远程 fetch） ====================
+// 调用：工具栏 📂 按钮 + 深中通道面板自动唤起；也兼容未来新增的其他三维设施/地形数据
+// 约定：文件名前缀 base  = 'real' | 'trench'，磁盘文件 seabed_${base}.json.gz / seabed_${base}.json
+//      也接受带 base 前缀的任意命名（如 seabed_real-v3.json.gz），通过 mesh.meta.trench 字段判定
+async function importSeabedMeshFromFile(file) {
+    let buf, isGz = file.name.toLowerCase().endsWith('.gz');
+    try {
+        buf = await file.arrayBuffer();
+    } catch (e) {
+        throw new Error(`读取文件 ${file.name} 失败: ${e.message}`);
+    }
+
+    let text;
+    if (isGz) {
+        if (typeof DecompressionStream !== 'function') {
+            throw new Error('浏览器不支持 DecompressionStream（Chrome 80+ / Edge 79+ / Firefox 113+）');
+        }
+        try {
+            const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+            text = await new Response(stream).text();
+        } catch (e) {
+            throw new Error(`gzip 解压失败: ${e.message} — 文件可能不是有效 gzip`);
+        }
+    } else {
+        text = new TextDecoder().decode(buf);
+    }
+
+    let mesh;
+    try { mesh = JSON.parse(text); } catch (e) {
+        throw new Error(`JSON 解析失败: ${e.message}`);
+    }
+
+    // 校验必要字段
+    if (!mesh || !Array.isArray(mesh.positions) || !Array.isArray(mesh.indices)) {
+        throw new Error('mesh 缺少 positions / indices 字段，不是有效的海床 mesh');
+    }
+
+    // 判定 base：优先 mesh.meta.trench，再 fallback 文件名
+    let base;
+    if (mesh.meta && typeof mesh.meta.trench === 'boolean') {
+        base = mesh.meta.trench ? 'trench' : 'real';
+    } else if (/trench/i.test(file.name)) {
+        base = 'trench';
+    } else {
+        base = 'real';
+    }
+
+    // 清理旧 primitive（如存在）
+    if (shenzhongSeabedPrimitives[base]) {
+        viewer.scene.primitives.remove(shenzhongSeabedPrimitives[base]);
+        shenzhongSeabedPrimitives[base] = null;
+    }
+    shenzhongSeabedMeshes[base] = mesh;
+    // 另一个 side 已存在则一起重建（垂向夸张/法线按统一参数重算）
+    rebuildSeabedPrimitives();
+
+    const label = base === 'real' ? '真实海床' : '开挖剖切';
+    console.log(`📂 本地导入 ${label} mesh 成功: ${file.name} → ` +
+        `${mesh.meta ? mesh.meta.vertexCount : '?'}顶点 / ${mesh.meta ? mesh.meta.triangleCount : '?'}三角`);
+
+    // 如果当前状态正好需要刚导入的那一侧，立即显示
+    if ((shenzhongSeabedState === 1 && base === 'real') ||
+        (shenzhongSeabedState === 2 && base === 'trench')) {
+        const btn = shenzhongPanel && shenzhongPanel.querySelector('button[data-seabed]');
+        applySeabedUi(btn);
+    }
+}
+
+// 工具栏 📂 按钮事件：选择文件（可多选，real + trench 一起选）
+function setupImportDataButton() {
+    const input = document.getElementById('seabedFileInput');
+    const btn = document.getElementById('importDataBtn');
+    if (!input || !btn) return;
+    btn.addEventListener('click', () => { input.value = ''; input.click(); });
+    input.addEventListener('change', async (e) => {
+        const files = Array.from(e.target.files || []);
+        if (!files.length) return;
+        for (const f of files) {
+            try {
+                await importSeabedMeshFromFile(f);
+            } catch (err) {
+                console.error(`📂 导入 ${f.name} 失败:`, err.message);
+                alert(`导入 ${f.name} 失败:\n${err.message}`);
+            }
+        }
+    });
 }
 
 // ==================== 海底管线 PolylineVolume 预留接口 ====================

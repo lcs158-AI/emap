@@ -37,7 +37,10 @@
         <button id="tideBtn" data-tooltip="🌊 潮汐">🌊</button>
         <button id="flyBtn" data-tooltip="✈️ 飞行">✈️</button>
         <button id="shenzhongBtn" data-tooltip="🌉 深中通道">🌉</button>
+        <button id="importDataBtn" data-tooltip="📂 导入本地数据">📂</button>
     </div>
+    <!-- 隐藏：本地数据导入 -->
+    <input type="file" id="seabedFileInput" accept=".json,.json.gz" multiple style="display:none">
     <div id="tidePanel" style="display: none;">
         <div style="display: flex; justify-content: space-between;">
             <h4>🌊 潮汐信息</h4>
@@ -106,7 +109,7 @@
     </script>
     <!-- 引入通用工具和 Cesium 核心逻辑 -->
     <script src="../js/utils.js?v=1.240"></script>
-    <script src="global.js?v=1.38"></script>
+    <script src="global.js?v=1.40"></script>
 </body>
 
 </html>

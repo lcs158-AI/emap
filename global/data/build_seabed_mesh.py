@@ -174,15 +174,13 @@ def build_mesh(h2d, lon_g, lat_g, valid, corridor=None):
     return verts, tri
 
 
-def round_pack(verts, tri, normals):
-    # 归一化→rounding(6位)→再归一化→存6位小数: 保证 JS 加载归一化后满足 Cesium octEncode 容差
-    n = np.asarray(normals, dtype=float)
-    n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
-    n = np.round(n, 6)
-    n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+def round_pack(verts, tri):
+    """只输出 positions/indices，不输出 normals。
+    法线在 JS 端按夸张后顶点重算（buildSeabedPrimitive 里 computeVertexNormals），
+    写进 mesh 只会增加 ~1/3 体积且从未被读取。lon/lat 精度缩到 5 位（≈1.1m），
+    50m 网格远够用；高程保留 1 位小数。"""
     return {
-        "positions": [[round(a, 6), round(b, 6), round(c, 1)] for a, b, c in verts],
-        "normals": [[float(f"{v:.6f}") for v in row] for row in n],
+        "positions": [[round(a, 5), round(b, 5), round(c, 1)] for a, b, c in verts],
         "indices": tri.astype(int).tolist(),
     }
 
@@ -238,8 +236,7 @@ def main():
     # ---- 真实海床 mesh ----
     h_real = np.where(valid, h2d, np.nan)
     verts, tri = build_mesh(h_real, lon_g, lat_g, valid)
-    normals = ecef_normals(tri, verts)
-    real_out = round_pack(verts, tri, normals)
+    real_out = round_pack(verts, tri)
     print(f"真实海床: {len(verts)} 顶点, {len(tri)} 三角形, "
           f"高程 {verts[:, 2].min():.1f}~{verts[:, 2].max():.1f}m")
 
@@ -247,8 +244,7 @@ def main():
     h_trench = np.where(corridor, TRENCH_DEPTH - CD_OFFSET_M, h2d)
     h_trench = np.where(valid, h_trench, np.nan)
     vt, tt = build_mesh(h_trench, lon_g, lat_g, valid, corridor=corridor)
-    nt = ecef_normals(tt, vt)
-    trench_out = round_pack(vt, tt, nt)
+    trench_out = round_pack(vt, tt)
     print(f"开挖剖切: {len(vt)} 顶点, {len(tt)} 三角形")
 
     for name, obj, meta_extra in [

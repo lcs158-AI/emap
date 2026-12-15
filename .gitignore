@@ -53,11 +53,12 @@ device.json
 data/localtileserver.json
 
 # ========================================
-# 真实海底 DEM 本机大文件（不入库不入部署；部署用 .json.gz 压缩版）
+# 真实海底 DEM 本机大文件（B 方案：数据不上云，部署版不带 mesh，运行时用户本地导入）
 # ========================================
-# 插值原始 JSON（13.7MB 文本，运行时由 .json.gz 替代；老浏览器回退才需要）
 global/data/seabed_real.json
 global/data/seabed_trench.json
+global/data/seabed_real.json.gz
+global/data/seabed_trench.json.gz
 # 插值质量本地预览图（页面不引用）
 global/data/seabed_preview.png
 global/data/内伶仃洋岸线.geojson
