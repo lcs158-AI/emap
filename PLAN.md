@@ -278,12 +278,12 @@ games 中继 -> 扩展 /map 命名空间 -> js/map_remote.js（电脑端）
   - `map_pair_refresh`：仅 host 可调用，重新生成配对码并下发 `map-pair`。
   - `map_kick`：仅 host 可调用；`{id}` 断开单台手机，`{all:true}` 断开全部并轮换 access token，回 `map-session`。
   - `map_host_auth`：host 上报当前登录令牌，用于电脑端登录/退出/切换账号即时生效；退出登录时断开已接入的完整镜像手机。
-  - `map_approve`：host 逐台审批 `{id, ok}`；审批时按最新 host 用户重判角色（同账号完整镜像，否则仅激光）。
+  - `map_approve`：host 逐台审批 `{id, ok}`；审批时按最新 host 用户重判角色（`_can_full`：电脑端未登录时已登录手机可授完整镜像，电脑端已登录时仅同账号，否则仅激光）。
   - `map_cmd`：手机 -> 电脑；服务端校正 `from` 与激光 `color`，仅激光角色只放行 `laser` 指令。
   - `map_state`：电脑 -> 手机；完整镜像手机收到全量状态，仅激光手机只收到 `center/zoom/rotation/base/ts`。
   - `map_file_result`：电脑端把手机推送文件的加载结果定向回执给发起该次推送的手机（`to` 字段）。
   - 命名空间级 `connect/disconnect`：维护在线状态并广播 presence；controller 断线进入 60 秒恢复窗口；host 断开清空全部手机与 access token。
-- 角色判定：两端各上报 `access_token`，后端 `verify_token` 比对用户名。电脑未登录 → 全部手机仅激光；同账号 → 完整镜像（免审批、仅一台，第二台 `occupied-full`）；其他 → 仅激光（随机配色、最多 8 台、逐台审批）。
+- 角色判定：两端各上报 `access_token`，后端 `verify_token` 比对用户名。电脑未登录、手机未登录 → 仅激光；电脑未登录、手机已登录 → 申请后经电脑端「允许」授予完整镜像（`_can_full`，电脑上无账号私有数据）；电脑已登录且同账号 → 完整镜像（免审批、仅一台，第二台 `occupied-full`）；其余 → 仅激光（随机配色、最多 8 台、逐台审批）。电脑端由「未登录」登录成其他账号时自动回收此前授予的完整镜像。
 - 接口：
   - `GET /api/map/info`：返回 `{ url, qr, mirrorUrl, mirrorQr, version, host, hostLoggedIn, controllerCount, pendingCount }`；`url` 与 `mirrorUrl` **统一指向镜像页** `AIsea.html?mirror=1`，带 `?server=` 便于本地测试；电脑端在线时才内嵌一次性 `access`，离线不返回 token。
   - `GET /api/map/health`：返回 host 在线、controller 数量、版本。
@@ -398,6 +398,7 @@ games 中继 -> 扩展 /map 命名空间 -> js/map_remote.js（电脑端）
 - 小刘本地云自定义服务地址：`js/xiaoliucloud.js` 的“加载本地瓦片”对话框新增「服务地址」输入框，默认取 `tiles.json` 的 `base`，可改为任意地址（如局域网）读取该服务的 `/api/layers` 并叠加；目录按来源地址分别缓存，图层瓦片/点查 URL 按各自来源拼接，已加载判定改为「图层 id + 来源地址」避免跨服务同名误判；自定义地址仅本次对话框会话有效，不写 localStorage、不改 tiles.json；脚本升级为 `?v=20261202a`，`AIsea.html` 保持 3.14，同步接入说明。
 - 底图切换改为三选一：`js/map.js` 新增 `esriStreet` 图层（Esri World Street Map），切换底图按钮改为下拉菜单，提供「天地图 / 遥感 / 路网」三个按钮（天地图=矢量+注记、遥感=Esri 影像并叠加天地图 cva 标识、路网=Esri 路网），默认仍为线上天地图、本地遥感；新增 `window.setBaseMapMode/getBaseMapMode/toggleBaseMap` 供手机遥控与镜像复用，`map_remote.js`/`map_mirror.js` 底图切换改用上述 helper（仍只在天地图/遥感间切换，避免回归）；脚本升级为 `js/map.js?v=20261209a`、`js/map_remote.js?v=20261209a`、`js/map_mirror.js?v=20261209a`，`AIsea.html` 保持 3.14。
 - 跬步地球导入深中通道三维模型：`global/data/shenzhong.czml`（313 KB，355 个实体，来源 `D:\AIapp\xiaoliuclouds\maps\shenzhong`，**示意/测试数据，非真实**——仅线位、塔点、岛面、宗海界址为实测，高程与尺寸按报告推演），工具栏新增 🌉 按钮，首次点击 `CzmlDataSource.load` 加载并 `viewer.flyTo` 到模型，再次点击切换显隐；附带底部预设视角面板（全线 / 主线俯视 / 主塔特写 / 西岛口），沿用参考页已验证的 ENU 相机参数，面板标题显式标注“示意模型（测试数据，非真实）”；`global/global.js?v=1.26` 升级为 `?v=1.28`，页面标题 1.25 → 1.28。
+- 手机镜像完整镜像条件放宽（不暴露电脑端登录密码）：中继 `fastapi/app/api/map.py` 以 `_can_full()` 替换原 `_same_account()` 判定——电脑端已登录时仍需同账号；**电脑端未登录时，已登录手机经电脑端「允许」可获得完整镜像**（电脑上无账号私有数据，开放不泄露）；未登录手机一律仅激光。同步用于断线恢复与 `map-approve`；`map_host_auth` 在「未登录→登录其他账号」时经 `_drop_full_controllers_except()` 回收已授予的完整镜像，防跨账号越权；审批弹窗按 `canFull` 显示「完整镜像/仅激光」，协议版本 3.1.0 → 3.2.0。前端 `AIsea.html` 接入提示、`map_remote.js` 审批说明、`map_mirror.js` 占用提示同步；脚本升级为 `map_remote.js?v=20261216a`、`map_mirror.js?v=20261216a`。**注意：后端需重新部署到 Render 才生效**。
 
 ## 7. 执行顺序
 

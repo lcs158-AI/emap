@@ -96,7 +96,7 @@
         <div id="mapRemoteControllers" class="map-remote-controllers"></div>
         <div class="map-remote-pair">
             <span class="map-remote-pair-label">接入链接</span>
-            <span class="map-remote-pair-hint">扫码即申请；同账号免审批完整镜像</span>
+            <span class="map-remote-pair-hint">扫码即申请；电脑未登录时登录手机可申请完整镜像</span>
             <button id="mapRemoteRefreshQr" class="map-remote-pair-refresh" type="button" title="刷新接入链接（旧链接立即失效）">刷新链接</button>
         </div>
         <div class="map-remote-qr-wrap">
@@ -109,13 +109,13 @@
             <button id="mapRemoteRetry" class="map-remote-btn" type="button">重试</button>
             <button id="mapRemoteKick" class="map-remote-btn is-danger" type="button" disabled>断开全部</button>
         </div>
-        <div id="mapRemoteTip" class="map-remote-tip">同账号登录手机免审批使用完整镜像（仅一台）；其他账号或未登录仅激光笔，可多台、需逐台审批，颜色各不相同。</div>
+        <div id="mapRemoteTip" class="map-remote-tip">同账号登录手机免审批使用完整镜像（仅一台）；电脑端未登录时，登录手机经「允许」可使用完整镜像；其他情况仅激光笔，可多台、需逐台审批，颜色各不相同。</div>
     </div>
     <!-- 地图镜像模式（手机端 ?mirror=1）：登录页 + 状态条 + 触摸操作条 -->
     <div id="mirrorLogin" class="mirror-login" style="display: none;">
         <form id="mirrorLoginForm" class="mirror-login-card" autocomplete="on">
             <h3>登录后使用地图镜像</h3>
-            <p id="mirrorLoginHint" class="mirror-login-hint">与电脑端同一账号登录可用完整镜像；其他账号或未登录仅激光笔</p>
+            <p id="mirrorLoginHint" class="mirror-login-hint">电脑端未登录时，登录后申请、经电脑端「允许」即可使用完整镜像；电脑端已登录时同账号免审批，异账号仅激光笔</p>
             <input id="mirrorLoginUser" type="text" name="username" autocomplete="username" placeholder="用户名">
             <input id="mirrorLoginPass" type="password" name="password" autocomplete="current-password" placeholder="密码">
             <div id="mirrorLoginMsg" class="mirror-login-msg"></div>
@@ -579,9 +579,9 @@
     <script src="js/xiaoliu_bridge.js"></script>
     <!-- 手机遥控（socket.io + 宿主编排） -->
     <script src="games/lib/socket.io.min.js"></script>
-    <script src="js/map_remote.js?v=20261209a"></script>
+    <script src="js/map_remote.js?v=20261216a"></script>
     <!-- 手机镜像模式（?mirror=1 才启用） -->
-    <script src="js/map_mirror.js?v=20261209a"></script>
+    <script src="js/map_mirror.js?v=20261216a"></script>
     <!-- 地名搜索模块（天地图 POI） -->
     <script src="js/tianditu_search.js?v=20261120"></script>
     <!-- 共享属性表单模块 - Schema 设计器 + 属性面板 -->

@@ -164,7 +164,7 @@
             retryBtn.style.display = 'block';
         } else if (kind === 'occupied-full') {
             titleEl.textContent = '完整镜像已被占用';
-            descEl.textContent = '同账号只允许一台手机使用完整镜像，请先断开其他手机；也可改用其他账号或未登录，仅使用激光笔';
+            descEl.textContent = '同一时刻只允许一台手机使用完整镜像，请先断开其他手机；也可改用其他账号或未登录，仅使用激光笔';
             retryBtn.style.display = 'block';
         } else if (kind === 'host-offline') {
             titleEl.textContent = '电脑端未连接';

@@ -215,6 +215,10 @@
         if (!request) return;
         activeApproveId = request.id;
         const summary = escapeHtml(deviceSummary(request.device));
+        const canFull = !!request.canFull;
+        const permText = canFull
+            ? '完整镜像（已登录手机，需你确认）'
+            : '仅激光笔（只读跟随）';
         const queueNote = pendingList.length > 1
             ? ('另有 ' + (pendingList.length - 1) + ' 个请求排队。')
             : '';
@@ -226,9 +230,9 @@
             '  <div class="remote-approve-title">📱 手机请求接入</div>',
             '  <div class="remote-approve-desc">',
             '    <div>设备：<strong>' + summary + '</strong></div>',
-            '    <div>权限：<strong>仅激光笔（只读跟随）</strong></div>',
+            '    <div>权限：<strong>' + permText + '</strong></div>',
             '    <div>时间：刚刚</div>',
-            '    <div class="remote-approve-note">同账号登录可免审批使用完整镜像；其他账号或未登录仅激光笔。' + queueNote + '</div>',
+            '    <div class="remote-approve-note">同账号登录可免审批使用完整镜像；电脑端未登录时，登录手机经你「允许」可使用完整镜像；其他情况仅激光笔。' + queueNote + '</div>',
             '  </div>',
             '  <div class="remote-approve-actions">',
             '    <button type="button" class="remote-approve-btn deny">拒绝</button>',
@@ -1272,7 +1276,7 @@
         if (tipEl) {
             tipEl.textContent = desktopLoggedIn()
                 ? '手机扫码后：同账号登录 → 完整镜像（免审批，仅一台）；其他账号或未登录 → 仅激光笔（需审批，可多台）。'
-                : '电脑未登录：手机扫码后仅激光笔（需审批，随机配色，可多台）。';
+                : '电脑未登录：已登录手机申请后经「允许」可用完整镜像；未登录手机仅激光笔（需审批，随机配色，可多台）。';
         }
 
         const src = remoteData && remoteData.mirrorQr;
