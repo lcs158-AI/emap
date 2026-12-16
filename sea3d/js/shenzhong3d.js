@@ -74,7 +74,26 @@ let waterMesh = null;
 let waterBase = null;
 let terrainMesh = null;
 let terrainBase = null;
+let terrainHeights = null;
+let terrainMinH = 0;
+let terrainMaxH = 0;
+let coastIndex = null;
 let exag = 1;
+
+// 岸线裁切与水域侧判定参数（米）
+const COAST_CELL = 250;
+const WATER_VOTE_RADIUS = 150;
+
+// 图层样式：颜色 / 透明度。dirty 为 false 时不覆盖数据自带配色（设施层 CZML 原色）
+const layerStyles = {
+    terrain: { group: terrainGroup, color: '#2f8fa8', opacity: 1, dirty: { color: true, opacity: true } },
+    bridge: { group: bridgeGroup, color: '#c8ccd2', opacity: 1, dirty: { color: false, opacity: false } },
+    coast: { group: coastGroup, color: '#e6c86e', opacity: 0.75, dirty: { color: true, opacity: true } },
+    water: { group: waterGroup, color: '#2f8fb8', opacity: 0.32, dirty: { color: true, opacity: true } }
+};
+const swatchIds = {
+    terrain: 'swatchTerrain', bridge: 'swatchBridge', coast: 'swatchCoast', water: 'swatchWater'
+};
 const datasets = { seabed: null, czml: null, coast: null };
 let bounds = null;
 let bridgeCenter = new THREE.Vector3();
@@ -174,6 +193,8 @@ function rebuildAll() {
     bridgePickMeshes.length = 0;
     waterMesh = null; waterBase = null;
     terrainMesh = null; terrainBase = null;
+    terrainHeights = null;
+    coastIndex = buildCoastSegIndex(datasets.coast);
 
     let stats = { polygon: 0, polyline: 0, cylinder: 0, total: 0 };
     if (datasets.seabed) {
@@ -182,53 +203,277 @@ function rebuildAll() {
         computeBounds(datasets.seabed);
     }
     if (datasets.czml) stats = buildBridge(datasets.czml);
-    if (datasets.coast) buildCoast(datasets.coast);
+    if (datasets.coast) buildCoast();
     applyVerticalExaggeration();
+    applyDirtyLayerStyles();
     fillSummary(datasets.seabed, stats);
     setView('overview');
 }
 
 function buildTerrain(seabed) {
-    const positions = seabed.positions;
-    const count = positions.length;
-    const arr = new Float32Array(count * 3);
-    const colors = new Float32Array(count * 3);
+    const src = seabed.positions;
+    const posArr = [];
+    const hArr = [];
     let minH = Infinity, maxH = -Infinity;
-    for (let i = 0; i < count; i++) {
-        const h = positions[i][2];
-        if (h < minH) minH = h;
-        if (h > maxH) maxH = h;
-    }
-    const deep = new THREE.Color(0x0b3d66);
-    const mid = new THREE.Color(0x2f8fa8);
-    const shallow = new THREE.Color(0xc9bd8f);
-    const c = new THREE.Color();
-    for (let i = 0; i < count; i++) {
-        const p = positions[i];
+    for (let i = 0; i < src.length; i++) {
+        const p = src[i];
         const v = toScene(p[0], p[1], p[2]);
-        arr[i * 3] = v.x; arr[i * 3 + 1] = v.y; arr[i * 3 + 2] = v.z;
-        const t = (p[2] - minH) / Math.max(0.001, maxH - minH);
+        posArr.push(v.x, v.y, v.z);
+        hArr.push(p[2]);
+        if (p[2] < minH) minH = p[2];
+        if (p[2] > maxH) maxH = p[2];
+    }
+    // 水域侧投票只用原始顶点（裁切新增点不参与）
+    const vertexHash = coastIndex ? buildVertexHash(posArr) : null;
+    const outIdx = [];
+    for (const t of seabed.indices) {
+        const tri = [];
+        for (let k = 0; k < 3; k++) {
+            const i = t[k];
+            tri.push({
+                x: posArr[i * 3], y: posArr[i * 3 + 1], z: posArr[i * 3 + 2], h: hArr[i]
+            });
+        }
+        const seg = coastIndex ? findCrossingSeg(tri) : null;
+        if (!seg) {
+            outIdx.push(t[0], t[1], t[2]);
+            continue;
+        }
+        // 岸线为地形硬约束：跨岸三角形沿岸线裁断，只保留水域侧
+        const cx = (tri[0].x + tri[1].x + tri[2].x) / 3;
+        const cz = (tri[0].z + tri[1].z + tri[2].z) / 3;
+        let keep = voteWaterSide(seg, cx, cz, vertexHash);
+        if (!keep) {
+            // 两侧票数持平：退化为保留最深顶点所在侧（海床来自实测水深，深水即水域）
+            let deepest = tri[0];
+            for (let k = 1; k < 3; k++) {
+                if (tri[k].h < deepest.h) deepest = tri[k];
+            }
+            keep = crossSign(seg.ax, seg.az, seg.bx, seg.bz, deepest.x, deepest.z);
+        }
+        if (!keep) continue;
+        const poly = clipTriangleBySeg(tri, seg, keep);
+        if (poly.length < 3 || polyArea2(poly) < 30) continue;
+        for (let i = 1; i < poly.length - 1; i++) {
+            const fans = [poly[0], poly[i], poly[i + 1]];
+            if (polyArea2(fans) < 10) continue;
+            // 复核：弯折岸段处裁切边可能仍与相邻岸线段相交，跨线子三角形直接丢弃
+            if (findCrossingSeg(fans)) continue;
+            for (const p of fans) {
+                outIdx.push(posArr.length / 3);
+                posArr.push(p.x, p.y, p.z);
+                hArr.push(p.h);
+            }
+        }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+    geo.setIndex(new THREE.BufferAttribute(new Uint32Array(outIdx), 1));
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+        vertexColors: true, roughness: 0.96, metalness: 0.0, side: THREE.DoubleSide,
+        transparent: layerStyles.terrain.opacity < 1, opacity: layerStyles.terrain.opacity
+    }));
+    terrainGroup.add(mesh);
+    terrainMesh = mesh;
+    terrainBase = new Float32Array(posArr);
+    terrainHeights = new Float32Array(hArr);
+    terrainMinH = minH;
+    terrainMaxH = maxH;
+    applyTerrainColor();
+}
+
+// 地形渐变：以图层所选颜色为基色，按深度重算 深→基色→浅 三段
+function applyTerrainColor() {
+    if (!terrainMesh || !terrainHeights) return;
+    const base = new THREE.Color(layerStyles.terrain.color);
+    const hsl = { h: 0, s: 0, l: 0 };
+    base.getHSL(hsl);
+    const deep = new THREE.Color().setHSL(hsl.h, Math.min(0.95, hsl.s * 1.15 + 0.08), Math.max(0.04, hsl.l * 0.5));
+    const mid = base.clone();
+    const shallow = new THREE.Color().setHSL(hsl.h, Math.max(0.05, hsl.s * 0.35), Math.min(0.95, hsl.l + 0.33));
+    const colors = new Float32Array(terrainHeights.length * 3);
+    const span = Math.max(0.001, terrainMaxH - terrainMinH);
+    const c = new THREE.Color();
+    for (let i = 0; i < terrainHeights.length; i++) {
+        const t = (terrainHeights[i] - terrainMinH) / span;
         if (t < 0.65) c.copy(deep).lerp(mid, t / 0.65);
         else c.copy(mid).lerp(shallow, (t - 0.65) / 0.35);
         colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
     }
-    const idx = new Uint32Array(seabed.indices.length * 3);
-    for (let i = 0; i < seabed.indices.length; i++) {
-        idx[i * 3] = seabed.indices[i][0];
-        idx[i * 3 + 1] = seabed.indices[i][1];
-        idx[i * 3 + 2] = seabed.indices[i][2];
+    const geo = terrainMesh.geometry;
+    const attr = geo.getAttribute('color');
+    if (attr && attr.array.length === colors.length) {
+        attr.array.set(colors);
+        attr.needsUpdate = true;
+    } else {
+        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geo.setIndex(new THREE.BufferAttribute(idx, 1));
-    geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
-        vertexColors: true, roughness: 0.96, metalness: 0.0, side: THREE.DoubleSide
-    }));
-    terrainGroup.add(mesh);
-    terrainMesh = mesh;
-    terrainBase = arr.slice();
+}
+
+// ---------- 岸线索引 / 裁切工具 ----------
+
+// 岸线折线 → 场景二维线段 + 空间哈希桶，供裁切与岸线绘制共用
+function buildCoastSegIndex(coast) {
+    if (!coast || !Array.isArray(coast.features)) return null;
+    const segs = [];
+    coast.features.forEach(f => {
+        if (!f.geometry) return;
+        walkLines(f.geometry.coordinates, line => {
+            for (let i = 0; i < line.length - 1; i++) {
+                const a = toScene(line[i][0], line[i][1], 0);
+                const b = toScene(line[i + 1][0], line[i + 1][1], 0);
+                if (Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.z - b.z) < 1e-6) continue;
+                segs.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z });
+            }
+        });
+    });
+    if (!segs.length) return null;
+    const buckets = new Map();
+    segs.forEach((s, i) => {
+        const gx0 = Math.floor(Math.min(s.ax, s.bx) / COAST_CELL);
+        const gx1 = Math.floor(Math.max(s.ax, s.bx) / COAST_CELL);
+        const gz0 = Math.floor(Math.min(s.az, s.bz) / COAST_CELL);
+        const gz1 = Math.floor(Math.max(s.az, s.bz) / COAST_CELL);
+        for (let gx = gx0; gx <= gx1; gx++) {
+            for (let gz = gz0; gz <= gz1; gz++) {
+                const key = gx + '|' + gz;
+                let list = buckets.get(key);
+                if (!list) buckets.set(key, list = []);
+                list.push(i);
+            }
+        }
+    });
+    return { segs, buckets };
+}
+
+function crossSign(ax, az, bx, bz, cx, cz) {
+    const v = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+    return v > 1e-7 ? 1 : (v < -1e-7 ? -1 : 0);
+}
+
+function edgesCross(ax, az, bx, bz, cx, cz, dx, dz) {
+    const o1 = crossSign(ax, az, bx, bz, cx, cz);
+    const o2 = crossSign(ax, az, bx, bz, dx, dz);
+    const o3 = crossSign(cx, cz, dx, dz, ax, az);
+    const o4 = crossSign(cx, cz, dx, dz, bx, bz);
+    return o1 * o2 < 0 && o3 * o4 < 0;
+}
+
+function distToSeg(x, z, s) {
+    const abx = s.bx - s.ax, abz = s.bz - s.az;
+    const den = abx * abx + abz * abz;
+    let t = den > 0 ? ((x - s.ax) * abx + (z - s.az) * abz) / den : 0;
+    t = t < 0 ? 0 : (t > 1 ? 1 : t);
+    const dx = x - (s.ax + t * abx), dz = z - (s.az + t * abz);
+    return Math.sqrt(dx * dx + dz * dz);
+}
+
+function segSide(s, x, z) {
+    return (s.bx - s.ax) * (z - s.az) - (s.bz - s.az) * (x - s.ax);
+}
+
+// 找出与三角形相交且离重心最近的岸线段
+function findCrossingSeg(tri) {
+    const minX = Math.min(tri[0].x, tri[1].x, tri[2].x);
+    const maxX = Math.max(tri[0].x, tri[1].x, tri[2].x);
+    const minZ = Math.min(tri[0].z, tri[1].z, tri[2].z);
+    const maxZ = Math.max(tri[0].z, tri[1].z, tri[2].z);
+    const cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2;
+    let hit = null, best = Infinity;
+    const gx0 = Math.floor(minX / COAST_CELL), gx1 = Math.floor(maxX / COAST_CELL);
+    const gz0 = Math.floor(minZ / COAST_CELL), gz1 = Math.floor(maxZ / COAST_CELL);
+    for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gz = gz0; gz <= gz1; gz++) {
+            const list = coastIndex.buckets.get(gx + '|' + gz);
+            if (!list) continue;
+            for (const si of list) {
+                const s = coastIndex.segs[si];
+                if (Math.max(s.ax, s.bx) < minX || Math.min(s.ax, s.bx) > maxX) continue;
+                if (Math.max(s.az, s.bz) < minZ || Math.min(s.az, s.bz) > maxZ) continue;
+                let crossed = false;
+                for (let k = 0; k < 3 && !crossed; k++) {
+                    const a = tri[k], b = tri[(k + 1) % 3];
+                    crossed = edgesCross(a.x, a.z, b.x, b.z, s.ax, s.az, s.bx, s.bz);
+                }
+                if (!crossed) continue;
+                const d = distToSeg(cx, cz, s);
+                if (d < best) { best = d; hit = s; }
+            }
+        }
+    }
+    return hit;
+}
+
+// 地形顶点空间哈希，用于统计岸线两侧的地形支持度
+function buildVertexHash(posArr) {
+    const map = new Map();
+    for (let i = 0; i < posArr.length; i += 3) {
+        const key = Math.floor(posArr[i] / WATER_VOTE_RADIUS) + '|' + Math.floor(posArr[i + 2] / WATER_VOTE_RADIUS);
+        let list = map.get(key);
+        if (!list) map.set(key, list = []);
+        list.push(i);
+    }
+    return { map, posArr };
+}
+
+// 水域侧判定：地形来自实测水深点，代表水域，取岸线两侧加权顶点更多的方向
+function voteWaterSide(seg, cx, cz, hash) {
+    if (!hash) return 0;
+    const { map, posArr } = hash;
+    let left = 0, right = 0;
+    const gx0 = Math.floor((cx - WATER_VOTE_RADIUS) / WATER_VOTE_RADIUS);
+    const gx1 = Math.floor((cx + WATER_VOTE_RADIUS) / WATER_VOTE_RADIUS);
+    const gz0 = Math.floor((cz - WATER_VOTE_RADIUS) / WATER_VOTE_RADIUS);
+    const gz1 = Math.floor((cz + WATER_VOTE_RADIUS) / WATER_VOTE_RADIUS);
+    for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gz = gz0; gz <= gz1; gz++) {
+            const list = map.get(gx + '|' + gz);
+            if (!list) continue;
+            for (const i of list) {
+                const x = posArr[i], z = posArr[i + 2];
+                const side = crossSign(seg.ax, seg.az, seg.bx, seg.bz, x, z);
+                if (!side) continue;
+                const d = distToSeg(x, z, seg);
+                if (d > WATER_VOTE_RADIUS) continue;
+                const w = 1 / Math.max(d, 8);
+                if (side > 0) left += w; else right += w;
+            }
+        }
+    }
+    if (!left && !right) return 0;
+    if (Math.abs(left - right) < 1e-6) return 0;
+    return left > right ? 1 : -1;
+}
+
+// 用岸线半平面裁切三角形（Sutherland–Hodgman），保留 keep*side >= 0 的一侧
+function clipTriangleBySeg(tri, seg, keep) {
+    const out = [];
+    for (let i = 0; i < tri.length; i++) {
+        const a = tri[i], b = tri[(i + 1) % tri.length];
+        const sa = keep * segSide(seg, a.x, a.z);
+        const sb = keep * segSide(seg, b.x, b.z);
+        if (sa >= 0) out.push(a);
+        if ((sa > 0 && sb < 0) || (sa < 0 && sb > 0)) {
+            const t = sa / (sa - sb);
+            out.push({
+                x: a.x + (b.x - a.x) * t,
+                y: a.y + (b.y - a.y) * t,
+                z: a.z + (b.z - a.z) * t,
+                h: a.h + (b.h - a.h) * t
+            });
+        }
+    }
+    return out;
+}
+
+function polyArea2(poly) {
+    let s = 0;
+    for (let i = 0; i < poly.length; i++) {
+        const a = poly[i], b = poly[(i + 1) % poly.length];
+        s += a.x * b.z - b.x * a.z;
+    }
+    return Math.abs(s) / 2;
 }
 
 // 仅水下地形夸张：y<0 的顶点按 exag 拉伸，水上地形、桥梁、海面保持真实高程
@@ -378,19 +623,19 @@ function walkLines(coords, cb) {
     coords.forEach(c => walkLines(c, cb));
 }
 
-function buildCoast(coast) {
+function buildCoast() {
+    if (!coastIndex) return;
     const pts = [];
-    coast.features.forEach(f => {
-        if (!f.geometry) return;
-        walkLines(f.geometry.coordinates, line => {
-            for (let i = 0; i < line.length - 1; i++) {
-                pts.push(toScene(line[i][0], line[i][1], 0.6));
-                pts.push(toScene(line[i + 1][0], line[i + 1][1], 0.6));
-            }
-        });
-    });
+    for (const s of coastIndex.segs) {
+        pts.push(new THREE.Vector3(s.ax, 0.6, s.az));
+        pts.push(new THREE.Vector3(s.bx, 0.6, s.bz));
+    }
     const line = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts),
-        new THREE.LineBasicMaterial({ color: 0xe6c86e, transparent: true, opacity: 0.75 }));
+        new THREE.LineBasicMaterial({
+            color: layerStyles.coast.color,
+            transparent: true,
+            opacity: layerStyles.coast.opacity
+        }));
     coastGroup.add(line);
 }
 
@@ -403,8 +648,8 @@ function buildWater(bbox) {
     // 分段平面用于顶点波浪；局部 z 即世界 y（plane 旋转 -90°X）
     const geo = new THREE.PlaneGeometry(w, d, 120, 60);
     const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
-        color: 0x2f8fb8, transparent: true, opacity: 0.32, roughness: 0.25, metalness: 0.1,
-        side: THREE.DoubleSide, depthWrite: false
+        color: layerStyles.water.color, transparent: true, opacity: layerStyles.water.opacity,
+        roughness: 0.25, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false
     }));
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.set((c1.x + c2.x) / 2, 0, (c1.z + c2.z) / 2);
@@ -427,7 +672,9 @@ function animateWater(t) {
     }
     attr.needsUpdate = true;
     waterMesh.geometry.computeVertexNormals();
-    waterMesh.material.opacity = 0.30 + 0.06 * Math.sin(t * 0.6);
+    // 呼吸幅度以图层透明度为基准，避免覆盖手动设置
+    const base = layerStyles.water.opacity;
+    waterMesh.material.opacity = Math.max(0.02, Math.min(1, base + 0.06 * Math.sin(t * 0.6)));
 }
 
 function computeBounds(seabed) {
@@ -480,6 +727,56 @@ function fatal(text) {
     if (dom.loadingText) dom.loadingText.textContent = text;
     if (dom.loading) dom.loading.hidden = false;
     throw new Error(text);
+}
+
+// ---------- 图层样式（颜色 / 透明度） ----------
+
+function eachLayerMaterial(group, cb) {
+    group.traverse(obj => {
+        if (!obj.material) return;
+        (Array.isArray(obj.material) ? obj.material : [obj.material]).forEach(cb);
+    });
+}
+
+function applyLayerColor(name) {
+    const s = layerStyles[name];
+    if (!s) return;
+    if (name === 'terrain') { applyTerrainColor(); return; }
+    eachLayerMaterial(s.group, m => { if (m.color) m.color.set(s.color); });
+}
+
+function applyLayerOpacity(name) {
+    const s = layerStyles[name];
+    if (!s) return;
+    if (name === 'terrain') {
+        if (!terrainMesh) return;
+        const mat = terrainMesh.material;
+        mat.opacity = s.opacity;
+        mat.transparent = s.opacity < 1;
+        mat.needsUpdate = true;
+        return;
+    }
+    const isWater = name === 'water';
+    eachLayerMaterial(s.group, m => {
+        m.opacity = s.opacity;
+        // 海面始终保持透明材质（波浪呼吸会持续改 opacity）
+        m.transparent = isWater || s.opacity < 1;
+        m.needsUpdate = true;
+    });
+}
+
+function updateSwatch(name) {
+    const el = document.getElementById(swatchIds[name]);
+    if (el) el.style.background = layerStyles[name].color;
+}
+
+// 重建后重新套用用户改过的样式；设施层未改过则保留 CZML 原色
+function applyDirtyLayerStyles() {
+    Object.keys(layerStyles).forEach(name => {
+        const s = layerStyles[name];
+        if (s.dirty.color) { applyLayerColor(name); updateSwatch(name); }
+        if (s.dirty.opacity) applyLayerOpacity(name);
+    });
 }
 
 // 交互绑定
@@ -544,6 +841,35 @@ layerMap.forEach(([id, group]) => {
 });
 document.getElementById('layerLabels').addEventListener('change', ev => {
     labels.forEach(l => { l.el.style.display = ev.target.checked ? '' : 'none'; });
+});
+
+// 图层颜色 / 透明度
+const layerUi = [
+    ['terrain', 'colorTerrain', 'opacityTerrain', 'opacityTerrainVal'],
+    ['bridge', 'colorBridge', 'opacityBridge', 'opacityBridgeVal'],
+    ['coast', 'colorCoast', 'opacityCoast', 'opacityCoastVal'],
+    ['water', 'colorWater', 'opacityWater', 'opacityWaterVal']
+];
+layerUi.forEach(([name, colorId, opId, valId]) => {
+    const style = layerStyles[name];
+    const colorEl = document.getElementById(colorId);
+    const opEl = document.getElementById(opId);
+    const valEl = document.getElementById(valId);
+    colorEl.value = style.color;
+    opEl.value = String(Math.round(style.opacity * 100));
+    if (valEl) valEl.textContent = opEl.value + '%';
+    colorEl.addEventListener('input', () => {
+        style.color = colorEl.value;
+        style.dirty.color = true;
+        applyLayerColor(name);
+        updateSwatch(name);
+    });
+    opEl.addEventListener('input', () => {
+        style.opacity = parseInt(opEl.value, 10) / 100;
+        style.dirty.opacity = true;
+        applyLayerOpacity(name);
+        if (valEl) valEl.textContent = opEl.value + '%';
+    });
 });
 
 // 点击拾取构件名称

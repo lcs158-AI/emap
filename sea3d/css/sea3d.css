@@ -208,6 +208,11 @@ body {
     overflow-y: auto;
 }
 
+/* 深中通道页：图层行内含颜色/透明度控件，面板略加宽（不影响三维用海页） */
+.control-panel.is-wide {
+    width: 220px;
+}
+
 .info-panel {
     top: 86px;
     right: 12px;
@@ -249,6 +254,87 @@ body {
     width: 14px;
     height: 14px;
     margin: 0;
+}
+
+/* ---------- 图层行：显隐 + 颜色 + 透明度 ---------- */
+
+.layer-row {
+    padding: 3px 0 5px;
+}
+
+.layer-ctrl {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 1px 0 0 22px;
+}
+
+.layer-ctrl input[type="color"] {
+    flex: 0 0 auto;
+    width: 22px;
+    height: 16px;
+    padding: 0;
+    border: 1px solid rgba(140, 205, 245, 0.3);
+    border-radius: 4px;
+    background: transparent;
+    cursor: pointer;
+}
+
+.layer-ctrl input[type="color"]::-webkit-color-swatch-wrapper {
+    padding: 0;
+}
+
+.layer-ctrl input[type="color"]::-webkit-color-swatch {
+    border: none;
+    border-radius: 3px;
+}
+
+.layer-ctrl input[type="range"] {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 14px;
+    margin: 0;
+    -webkit-appearance: none;
+    appearance: none;
+    background: transparent;
+    cursor: pointer;
+}
+
+.layer-ctrl input[type="range"]::-webkit-slider-runnable-track {
+    height: 3px;
+    border-radius: 2px;
+    background: rgba(140, 205, 245, 0.28);
+}
+
+.layer-ctrl input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 10px;
+    height: 10px;
+    margin-top: -3.5px;
+    border-radius: 50%;
+    background: var(--accent);
+}
+
+.layer-ctrl input[type="range"]::-moz-range-track {
+    height: 3px;
+    border-radius: 2px;
+    background: rgba(140, 205, 245, 0.28);
+}
+
+.layer-ctrl input[type="range"]::-moz-range-thumb {
+    width: 10px;
+    height: 10px;
+    border: none;
+    border-radius: 50%;
+    background: var(--accent);
+}
+
+.layer-val {
+    flex: 0 0 auto;
+    min-width: 30px;
+    font-size: 10px;
+    text-align: right;
+    color: var(--text-weak);
 }
 
 .seg {
@@ -614,6 +700,10 @@ body {
         grid-template-columns: 1fr 1fr;
         gap: 0 14px;
         padding: 2px 12px 6px;
+    }
+
+    .control-panel.is-wide {
+        width: auto;
     }
 
     .panel-section {

@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>深中通道 · 桥海三维 1.0 · 跬步</title>
-    <link rel="stylesheet" href="css/sea3d.css?v=20261123f">
+    <link rel="stylesheet" href="css/sea3d.css?v=20261217a">
     <style>
         .legend .swatch-bridge { background: #c8ccd2; }
         .legend .swatch-coast { background: #e6c86e; }
@@ -38,15 +38,43 @@
         </div>
     </header>
 
-    <aside id="controlPanel" class="panel control-panel">
+    <aside id="controlPanel" class="panel control-panel is-wide">
         <section class="panel-section">
             <h2>图层</h2>
-            <label class="switch"><input type="checkbox" id="layerTerrain" checked><span>海底地形</span></label>
-            <label class="switch"><input type="checkbox" id="layerBridge" checked><span>深中通道（CZML）</span></label>
-            <label class="switch"><input type="checkbox" id="layerCoast" checked><span>岸线</span></label>
-            <label class="switch"><input type="checkbox" id="layerWater" checked><span>海面</span></label>
+            <div class="layer-row">
+                <label class="switch"><input type="checkbox" id="layerTerrain" checked><span>海底地形</span></label>
+                <div class="layer-ctrl">
+                    <input type="color" id="colorTerrain" value="#2f8fa8" aria-label="海底地形颜色">
+                    <input type="range" id="opacityTerrain" min="0" max="100" step="1" value="100" aria-label="海底地形透明度">
+                    <span class="layer-val" id="opacityTerrainVal">100%</span>
+                </div>
+            </div>
+            <div class="layer-row">
+                <label class="switch"><input type="checkbox" id="layerBridge" checked><span>深中通道（CZML）</span></label>
+                <div class="layer-ctrl">
+                    <input type="color" id="colorBridge" value="#c8ccd2" aria-label="设施颜色">
+                    <input type="range" id="opacityBridge" min="0" max="100" step="1" value="100" aria-label="设施透明度">
+                    <span class="layer-val" id="opacityBridgeVal">100%</span>
+                </div>
+            </div>
+            <div class="layer-row">
+                <label class="switch"><input type="checkbox" id="layerCoast" checked><span>岸线</span></label>
+                <div class="layer-ctrl">
+                    <input type="color" id="colorCoast" value="#e6c86e" aria-label="岸线颜色">
+                    <input type="range" id="opacityCoast" min="0" max="100" step="1" value="75" aria-label="岸线透明度">
+                    <span class="layer-val" id="opacityCoastVal">75%</span>
+                </div>
+            </div>
+            <div class="layer-row">
+                <label class="switch"><input type="checkbox" id="layerWater" checked><span>海面</span></label>
+                <div class="layer-ctrl">
+                    <input type="color" id="colorWater" value="#2f8fb8" aria-label="海面颜色">
+                    <input type="range" id="opacityWater" min="0" max="100" step="1" value="32" aria-label="海面透明度">
+                    <span class="layer-val" id="opacityWaterVal">32%</span>
+                </div>
+            </div>
             <label class="switch"><input type="checkbox" id="layerLabels" checked><span>名称标注</span></label>
-            <p class="hint">桥梁为示意测试数据；海底地形来自内伶仃洋水深点插值，垂直基准未严格换算，非工程用途。</p>
+            <p class="hint">桥梁为示意测试数据；海底地形来自内伶仃洋水深点插值，并按岸线裁切（陆地侧不生成海床），垂直基准未严格换算，非工程用途。</p>
         </section>
 
         <section class="panel-section">
@@ -81,10 +109,10 @@
     </aside>
 
     <div class="panel legend">
-        <span><i class="swatch swatch-terrain"></i>海底地形</span>
-        <span><i class="swatch swatch-bridge"></i>桥梁/人工岛</span>
-        <span><i class="swatch swatch-coast"></i>岸线</span>
-        <span><i class="swatch swatch-water"></i>海面</span>
+        <span><i class="swatch swatch-terrain" id="swatchTerrain"></i>海底地形</span>
+        <span><i class="swatch swatch-bridge" id="swatchBridge"></i>桥梁/人工岛</span>
+        <span><i class="swatch swatch-coast" id="swatchCoast"></i>岸线</span>
+        <span><i class="swatch swatch-water" id="swatchWater"></i>海面</span>
         <span class="legend-hint">拖动旋转 · 右键平移 · 滚轮缩放 · 点击构件看名称</span>
     </div>
 
@@ -95,6 +123,6 @@
     <div id="toast" class="toast"></div>
 
     <input type="file" id="fileInput" accept=".czml,.json,.geojson,.gz" multiple hidden>
-    <script type="module" src="js/shenzhong3d.js?v=20261216e"></script>
+    <script type="module" src="js/shenzhong3d.js?v=20261217a"></script>
 </body>
 </html>
