@@ -72,7 +72,10 @@ const bridgePickMeshes = [];
 const labels = [];
 let waterMesh = null;
 let waterBase = null;
+let terrainMesh = null;
+let terrainBase = null;
 let exag = 1;
+const datasets = { seabed: null, czml: null, coast: null };
 let bounds = null;
 let bridgeCenter = new THREE.Vector3();
 
@@ -127,37 +130,62 @@ async function fetchData(gzUrl, rawUrl) {
 async function init() {
     try {
         dom.loadingText.textContent = '读取海底地形…';
-        const seabed = await fetchData(SEABED_GZ, SEABED_RAW);
-        if (seabed.meta && seabed.meta.bbox) {
-            const b = seabed.meta.bbox; // [minLon,maxLon,minLat,maxLat]
-            LON0 = (b[0] + b[1]) / 2;
-            LAT0 = (b[2] + b[3]) / 2;
-            M_LON = 111320 * Math.cos(LAT0 * Math.PI / 180);
-        }
-        buildTerrain(seabed);
-
+        datasets.seabed = await fetchData(SEABED_GZ, SEABED_RAW);
         dom.loadingText.textContent = '读取深中通道模型…';
-        const czml = await fetchJson(CZML_URL);
-        const stats = buildBridge(czml);
-
+        datasets.czml = await fetchJson(CZML_URL);
         dom.loadingText.textContent = '读取岸线…';
         try {
-            const coast = await fetchData(COAST_GZ, COAST_RAW);
-            buildCoast(coast);
+            datasets.coast = await fetchData(COAST_GZ, COAST_RAW);
         } catch (err) {
             console.warn('岸线加载失败，已跳过', err);
         }
-
-        buildWater(seabed.meta && seabed.meta.bbox);
-        computeBounds(seabed);
-        fillSummary(seabed, stats);
-        setView('overview');
+        rebuildAll();
         dom.loading.hidden = true;
-        toast('加载完成：桥梁 ' + stats.total + ' 个实体');
+        toast('加载完成，可点“导入数据”替换为本地文件');
     } catch (err) {
         console.error(err);
-        fatal('数据加载失败：' + err.message + '（请通过 HTTP 访问，勿用 file://）');
+        fatal('数据加载失败：' + err.message + '（可点“导入数据”直接使用本地文件）');
     }
+}
+
+function clearGroup(group) {
+    for (let i = group.children.length - 1; i >= 0; i--) {
+        const obj = group.children[i];
+        group.remove(obj);
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) {
+            (Array.isArray(obj.material) ? obj.material : [obj.material]).forEach(m => m.dispose());
+        }
+    }
+}
+
+// 用当前 datasets 全量重建（初始加载与本地导入共用）
+function rebuildAll() {
+    if (datasets.seabed && datasets.seabed.meta && datasets.seabed.meta.bbox) {
+        const b = datasets.seabed.meta.bbox;
+        LON0 = (b[0] + b[1]) / 2;
+        LAT0 = (b[2] + b[3]) / 2;
+        M_LON = 111320 * Math.cos(LAT0 * Math.PI / 180);
+    }
+    clearGroup(terrainGroup); clearGroup(bridgeGroup);
+    clearGroup(coastGroup); clearGroup(waterGroup);
+    labels.forEach(l => l.el.remove());
+    labels.length = 0;
+    bridgePickMeshes.length = 0;
+    waterMesh = null; waterBase = null;
+    terrainMesh = null; terrainBase = null;
+
+    let stats = { polygon: 0, polyline: 0, cylinder: 0, total: 0 };
+    if (datasets.seabed) {
+        buildTerrain(datasets.seabed);
+        buildWater(datasets.seabed.meta && datasets.seabed.meta.bbox);
+        computeBounds(datasets.seabed);
+    }
+    if (datasets.czml) stats = buildBridge(datasets.czml);
+    if (datasets.coast) buildCoast(datasets.coast);
+    applyVerticalExaggeration();
+    fillSummary(datasets.seabed, stats);
+    setView('overview');
 }
 
 function buildTerrain(seabed) {
@@ -199,6 +227,21 @@ function buildTerrain(seabed) {
         vertexColors: true, roughness: 0.96, metalness: 0.0, side: THREE.DoubleSide
     }));
     terrainGroup.add(mesh);
+    terrainMesh = mesh;
+    terrainBase = arr.slice();
+}
+
+// 仅水下地形夸张：y<0 的顶点按 exag 拉伸，水上地形、桥梁、海面保持真实高程
+function applyVerticalExaggeration() {
+    if (!terrainMesh || !terrainBase) return;
+    const attr = terrainMesh.geometry.attributes.position;
+    const arr = attr.array;
+    for (let i = 1; i < arr.length; i += 3) {
+        const y = terrainBase[i];
+        arr[i] = y < 0 ? y * exag : y;
+    }
+    attr.needsUpdate = true;
+    terrainMesh.geometry.computeVertexNormals();
 }
 
 function buildBridge(czml) {
@@ -232,8 +275,14 @@ function addPolygon(e) {
     // 去掉重复闭合点
     if (pts.length > 1 && pts[0].distanceTo(pts[pts.length - 1]) < 0.001) pts.pop();
     if (pts.length < 3) return;
-    const base = propNumber(e.polygon.height) != null ? propNumber(e.polygon.height) : Math.min(...pts.map(p => p.y));
-    const top = propNumber(e.polygon.extrudedHeight) != null ? propNumber(e.polygon.extrudedHeight) : base;
+    const base = propNumber(e.polygon.height);
+    const extruded = propNumber(e.polygon.extrudedHeight);
+    // 桥面等：height/extrudedHeight 均为空，高程在每个顶点上（纵坡），必须按顶点建面，
+    // 否则每段被压成各自最低点的平板，段间出现台阶/断层。
+    const perVertex = base == null && extruded == null;
+    const flatTop = extruded != null ? extruded : base;
+    const hasBottom = base != null && extruded != null;
+    const topAt = i => (perVertex ? pts[i].y : flatTop);
 
     const contour = pts.map(p => new THREE.Vector2(p.x, p.z));
     let faces;
@@ -245,16 +294,16 @@ function addPolygon(e) {
     const vertices = [];
     const push = (p, y) => { vertices.push(p.x, y, p.z); };
     for (const f of faces) {
-        push(pts[f[0]], top); push(pts[f[2]], top); push(pts[f[1]], top); // 顶面（法线朝上）
-        if (top !== base) {
+        push(pts[f[0]], topAt(f[0])); push(pts[f[2]], topAt(f[2])); push(pts[f[1]], topAt(f[1])); // 顶面
+        if (hasBottom) {
             push(pts[f[0]], base); push(pts[f[1]], base); push(pts[f[2]], base); // 底面
         }
     }
-    if (top !== base) {
+    if (hasBottom) {
         for (let i = 0; i < pts.length; i++) {
             const a = pts[i], b = pts[(i + 1) % pts.length];
-            push(a, base); push(b, base); push(b, top);
-            push(a, base); push(b, top); push(a, top);
+            push(a, base); push(b, base); push(b, flatTop);
+            push(a, base); push(b, flatTop); push(a, flatTop);
         }
     }
     const geo = new THREE.BufferGeometry();
@@ -267,7 +316,7 @@ function addPolygon(e) {
     bridgeGroup.add(mesh);
     bridgePickMeshes.push(mesh);
 
-    const linePts = pts.map(p => new THREE.Vector3(p.x, top + 0.15, p.z));
+    const linePts = pts.map((p, i) => new THREE.Vector3(p.x, topAt(i) + 0.15, p.z));
     linePts.push(linePts[0].clone());
     const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(linePts),
         new THREE.LineBasicMaterial({ color: 0x1c2b38, transparent: true, opacity: 0.55 }));
@@ -394,9 +443,9 @@ function computeBounds(seabed) {
 function fillSummary(seabed, stats) {
     const rows = [
         ['桥梁实体', stats.total + '（拉伸体 ' + stats.polygon + ' / 圆柱 ' + stats.cylinder + ' / 线 ' + stats.polyline + '）'],
-        ['地形顶点', seabed.positions.length.toLocaleString()],
-        ['地形三角面', seabed.indices.length.toLocaleString()],
-        ['地形网格', (seabed.meta.spacingM || 50) + ' m'],
+        ['地形顶点', seabed ? seabed.positions.length.toLocaleString() : '未加载'],
+        ['地形三角面', seabed ? seabed.indices.length.toLocaleString() : '—'],
+        ['地形网格', seabed && seabed.meta ? (seabed.meta.spacingM || 50) + ' m' : '—'],
         ['数据性质', '示意测试数据，非真实工程']
     ];
     dom.summary.innerHTML = rows.map(r => '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>').join('');
@@ -435,12 +484,56 @@ function fatal(text) {
 
 // 交互绑定
 document.getElementById('btnReset').addEventListener('click', () => setView('overview'));
+document.getElementById('btnImport').addEventListener('click', () => document.getElementById('fileInput').click());
+document.getElementById('fileInput').addEventListener('change', async ev => {
+    const files = Array.from(ev.target.files || []);
+    ev.target.value = '';
+    if (!files.length) return;
+    dom.loading.hidden = false;
+    dom.loadingText.textContent = '读取本地文件…';
+    const imported = [], skipped = [];
+    for (const f of files) {
+        try {
+            const obj = await readLocalFile(f);
+            const type = detectType(f.name, obj);
+            if (!type) { skipped.push(f.name); continue; }
+            datasets[type] = obj;
+            imported.push({ seabed: '地形', czml: '桥梁', coast: '岸线' }[type]);
+        } catch (err) {
+            console.warn('文件解析失败：' + f.name, err);
+            skipped.push(f.name);
+        }
+    }
+    try {
+        rebuildAll();
+        toast('已导入：' + (imported.join('、') || '无') + (skipped.length ? '；跳过 ' + skipped.join('、') : ''));
+    } catch (err) {
+        console.error(err);
+        toast('导入后渲染失败：' + err.message);
+    }
+    dom.loading.hidden = true;
+});
+
+async function readLocalFile(file) {
+    if (/\.gz$/i.test(file.name)) {
+        const stream = file.stream().pipeThrough(new DecompressionStream('gzip'));
+        return JSON.parse(await new Response(stream).text());
+    }
+    return JSON.parse(await file.text());
+}
+
+function detectType(name, obj) {
+    if (/\.czml(\.gz)?$/i.test(name) || Array.isArray(obj)) return 'czml';
+    if (obj && Array.isArray(obj.positions) && Array.isArray(obj.indices)) return 'seabed';
+    if (obj && obj.type === 'FeatureCollection') return 'coast';
+    return null;
+}
 document.getElementById('btnPanel').addEventListener('click', () => dom.controlPanel.classList.toggle('collapsed'));
 document.querySelectorAll('[data-view]').forEach(btn => btn.addEventListener('click', () => setView(btn.dataset.view)));
 document.querySelectorAll('[data-exag]').forEach(btn => btn.addEventListener('click', () => {
     document.querySelectorAll('[data-exag]').forEach(b => b.classList.toggle('active', b === btn));
     exag = parseFloat(btn.dataset.exag);
-    root.scale.y = exag;
+    applyVerticalExaggeration();
 }));
 const layerMap = [
     ['layerTerrain', terrainGroup], ['layerBridge', bridgeGroup],
@@ -489,7 +582,8 @@ function updateLabels() {
     const w = dom.viewport.clientWidth, h = dom.viewport.clientHeight;
     for (const l of labels) {
         if (!show) { l.el.style.display = 'none'; continue; }
-        tmp.copy(l.base); tmp.y *= exag;
+        tmp.copy(l.base);
+        if (tmp.y < 0) tmp.y *= exag; // 仅水下随地形夸张，水上标注保持真实高程
         tmp.project(camera);
         if (tmp.z > 1) { l.el.style.display = 'none'; continue; }
         l.el.style.display = '';

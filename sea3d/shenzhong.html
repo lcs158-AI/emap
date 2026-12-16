@@ -32,6 +32,7 @@
             </div>
         </div>
         <div class="topbar-actions">
+            <button id="btnImport" class="btn btn-primary" type="button">导入数据</button>
             <button id="btnReset" class="btn" type="button">重置视角</button>
             <button id="btnPanel" class="btn btn-icon" type="button" aria-label="显示或隐藏控制面板">☰</button>
         </div>
@@ -56,7 +57,7 @@
                 <button type="button" data-exag="3">3×</button>
                 <button type="button" data-exag="5">5×</button>
             </div>
-            <p class="hint">桥梁与地形同步夸张，标注始终按夸张后位置显示</p>
+            <p class="hint">仅水下地形夸张，水上地形、桥梁与海面保持真实高程</p>
         </section>
 
         <section class="panel-section">
@@ -93,6 +94,7 @@
     </div>
     <div id="toast" class="toast"></div>
 
-    <script type="module" src="js/shenzhong3d.js?v=20261216c"></script>
+    <input type="file" id="fileInput" accept=".czml,.json,.geojson,.gz" multiple hidden>
+    <script type="module" src="js/shenzhong3d.js?v=20261216e"></script>
 </body>
 </html>
