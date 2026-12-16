@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿//================== 地图初始化 ====================
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿//================== 地图初始化 ====================
 // 触摸检测
 const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
 document.body.classList.add(isTouchDevice ? 'touch' : 'no-touch');
@@ -2955,6 +2955,7 @@ function loadLocalGeoJSON(geoJson, name, fileInfo) {
             visible: true,
             style: labelField ? { labelField: labelField, labelVisible: true } : {}, // 初始化样式对象
             labelField: labelField,
+            __baseStyle: vectorLayer.getStyle(), // 原始样式闭包：镜像端切标注时复用，避免几何样式被整体替换
             fileInfo: fileInfo || { fileName: name + '.geojson', format: 'geojson' },
             editable: false
         });
@@ -3077,6 +3078,7 @@ function loadLocalKML(kmlText, name, fileInfo) {
             visible: true,
             style: labelField ? { labelField: labelField, labelVisible: true } : {}, // 初始化样式对象
             labelField: labelField,
+            __baseStyle: vectorLayer.getStyle(), // 原始样式闭包：镜像端切标注时复用
             fileInfo: fileInfo || { fileName: name + '.kml', format: 'kml' },
             editable: false
         });
@@ -3195,6 +3197,7 @@ function loadLocalGML(gmlText, name, fileInfo) {
             visible: true,
             style: labelField ? { labelField: labelField, labelVisible: true } : {},
             labelField: labelField,
+            __baseStyle: vectorLayer.getStyle(), // 原始样式闭包：镜像端切标注时复用
             fileInfo: fileInfo || { fileName: name + '.gml', format: 'gml' },
             editable: false
         });

@@ -332,12 +332,14 @@
     }
 
     // 电脑端确认加载成功后，手机本地也加载同一份，避免"电脑端有、手机端没有"
-    function loadFileOnPhone(text, name, ext) {
+    // autoFit=false 用于重连后从本地持久化恢复，避免自动缩放打断当前视图
+    function loadFileOnPhone(text, name, ext, autoFit) {
+        const doFit = autoFit !== false;
         try {
-            programmaticFitUntil = performance.now() + 1200;
+            if (doFit) programmaticFitUntil = performance.now() + 1200;
             if (ext === 'geojson' || ext === 'json') {
                 if (typeof loadLocalGeoJSON !== 'function') return;
-                loadLocalGeoJSON(JSON.parse(text), name, { fileName: name, format: 'geojson', autoFit: true });
+                loadLocalGeoJSON(JSON.parse(text), name, { fileName: name, format: 'geojson', autoFit: doFit });
             } else if (ext === 'kml') {
                 if (typeof loadLocalKML !== 'function') return;
                 loadLocalKML(text, name, { fileName: name, format: 'kml' });
@@ -353,6 +355,93 @@
         } catch (e) {
             console.warn('[地图镜像] 手机本地加载推送图层失败', e);
         }
+    }
+
+    // ---------------- 手机推送图层本地持久化（IndexedDB） ----------------
+    // 手机页面长时间后台后可能被系统回收重载，内存中的图层会丢失；
+    // 把推送过的文件内容存到本地，镜像重连后自动恢复，避免"复连后图层没了"。
+    const PUSH_DB = 'xliu-mirror';
+    const PUSH_STORE = 'pushedLayers';
+
+    function openPushDb() {
+        return new Promise(function (resolve) {
+            if (!window.indexedDB) { resolve(null); return; }
+            let req;
+            try { req = window.indexedDB.open(PUSH_DB, 1); } catch (e) { resolve(null); return; }
+            req.onupgradeneeded = function () {
+                const db = req.result;
+                if (!db.objectStoreNames.contains(PUSH_STORE)) {
+                    db.createObjectStore(PUSH_STORE, { keyPath: 'name' });
+                }
+            };
+            req.onsuccess = function () { resolve(req.result); };
+            req.onerror = function () { resolve(null); };
+        });
+    }
+
+    function savePushedLayer(rec) {
+        if (!rec || !rec.name || typeof rec.text !== 'string') return;
+        openPushDb().then(function (db) {
+            if (!db) return;
+            try {
+                const tx = db.transaction(PUSH_STORE, 'readwrite');
+                tx.objectStore(PUSH_STORE).put({
+                    name: String(rec.name), ext: rec.ext || '', text: rec.text, ts: Date.now()
+                });
+            } catch (e) { /* 忽略持久化失败 */ }
+        });
+    }
+
+    function removePushedLayer(name) {
+        if (!name) return;
+        openPushDb().then(function (db) {
+            if (!db) return;
+            try {
+                const tx = db.transaction(PUSH_STORE, 'readwrite');
+                tx.objectStore(PUSH_STORE).delete(String(name));
+            } catch (e) { /* ignore */ }
+        });
+    }
+
+    function loadPushedLayers() {
+        return openPushDb().then(function (db) {
+            if (!db) return [];
+            return new Promise(function (resolve) {
+                try {
+                    const tx = db.transaction(PUSH_STORE, 'readonly');
+                    const rq = tx.objectStore(PUSH_STORE).getAll();
+                    rq.onsuccess = function () { resolve(rq.result || []); };
+                    rq.onerror = function () { resolve([]); };
+                } catch (e) { resolve([]); }
+            });
+        });
+    }
+
+    // 重连取得完整镜像后：把本地持久化的推送图层补回地图（不自动缩放）
+    function restorePushedLayers() {
+        if (!canFull()) return;
+        loadPushedLayers().then(function (records) {
+            if (!Array.isArray(records) || !records.length) return;
+            const groups = localLayerGroups();
+            const existing = {};
+            ((groups.local && groups.local.items) || []).forEach(function (it) {
+                if (it && it.name) existing[String(it.name)] = true;
+            });
+            records.forEach(function (rec) {
+                if (!rec || !rec.name || typeof rec.text !== 'string') return;
+                if (existing[String(rec.name)]) return;
+                try {
+                    loadFileOnPhone(rec.text, rec.name, rec.ext, false);
+                    const items = localLayerArray();
+                    const item = items && items.length ? items[items.length - 1] : null;
+                    if (item) { item.mirrorPushed = true; item.persistedLocal = true; }
+                    existing[String(rec.name)] = true;
+                } catch (e) {
+                    console.warn('[地图镜像] 恢复推送图层失败', rec.name, e);
+                }
+            });
+            if (typeof createLayerControl === 'function') createLayerControl();
+        });
     }
 
     // ---------------- 视图同步 ----------------
@@ -562,6 +651,7 @@
                     });
                     if (idx < 0) return;
                     const item = group.items[idx];
+                    if (item && (item.persistedLocal || item.mirrorPushed)) removePushedLayer(item.name);
                     if (item.layer && window.map) window.map.removeLayer(item.layer);
                     group.items.splice(idx, 1);
                     if (typeof createLayerControl === 'function') createLayerControl();
@@ -651,7 +741,28 @@
         if (style.labelField === remote.labelField && !!style.labelVisible === nextVisible) return;
         style.labelField = remote.labelField;
         style.labelVisible = nextVisible;
-        if (typeof applyLayerStyle === 'function') applyLayerStyle(item.layer, style);
+        item.labelField = remote.labelField;
+        // 手机本地加载的图层有自己的样式闭包：只切换文字样式、保留几何样式，
+        // 避免整体套用 applyLayerStyle 导致图斑消失（电脑端仍走 applyLayerStyle）。
+        if (typeof item.__baseStyle === 'function') {
+            item.layer.setStyle(makeLabelToggleStyle(item.__baseStyle, nextVisible));
+        } else if (typeof applyLayerStyle === 'function') {
+            applyLayerStyle(item.layer, style);
+        }
+    }
+
+    // 用原样式闭包输出；隐藏标注时过滤掉带文字的样式，几何样式原样保留
+    function makeLabelToggleStyle(baseStyle, visible) {
+        return function (feature, resolution) {
+            let out;
+            try { out = baseStyle.call(this, feature, resolution); }
+            catch (e) { return undefined; }
+            if (visible) return out;
+            const arr = Array.isArray(out) ? out : [out];
+            return arr.filter(function (st) {
+                return !(st && typeof st.getText === 'function' && st.getText());
+            });
+        };
     }
 
     // 应用电脑端图层状态：显隐、标注、顺序，并按需清理手机端残留副本
@@ -698,6 +809,7 @@
             for (let i = group.items.length - 1; i >= 0; i--) {
                 const item = group.items[i];
                 if (!item || typeof item.name !== 'string') continue;
+                if (item.persistedLocal) continue; // 手机端持久化的推送图层：电脑端缺失时也保留
                 if (hostNames[group.kind + '|' + item.name]) continue;
                 if (item.mirrorPushed) {
                     if (item.layer && window.map) window.map.removeLayer(item.layer);
@@ -1364,7 +1476,11 @@
             pendingPush = null;
             if (res.ok) {
                 // 电脑端已加载成功，手机本地也加载同一份，两端都能看到
-                if (pushed) loadFileOnPhone(pushed.text, res.name || pushed.name, pushed.ext);
+                if (pushed) {
+                    const layerName = res.name || pushed.name;
+                    loadFileOnPhone(pushed.text, layerName, pushed.ext);
+                    savePushedLayer({ name: layerName, ext: pushed.ext, text: pushed.text });
+                }
                 notify('电脑已加载 ' + (res.name || '图层') + '（' + (res.count || 0) + ' 个要素）', 'online');
                 // 打开与电脑端一致的常规图层管理面板
                 openLayerPanel();
@@ -1390,6 +1506,7 @@
                         // 账号图层异步加载完成后重新拉取一次，确保远端显隐/顺序/标注应用到新加载的图层
                         window.setTimeout(requestLayers, 1500);
                     }
+                    restorePushedLayers();
                     requestLayers();
                     sendView();
                     setStatus(res.restored ? '已恢复完整镜像' : '完整镜像已接入，正在同步…', 'online');

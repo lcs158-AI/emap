@@ -400,6 +400,8 @@ games 中继 -> 扩展 /map 命名空间 -> js/map_remote.js（电脑端）
 - 跬步地球导入深中通道三维模型：`global/data/shenzhong.czml`（313 KB，355 个实体，来源 `D:\AIapp\xiaoliuclouds\maps\shenzhong`，**示意/测试数据，非真实**——仅线位、塔点、岛面、宗海界址为实测，高程与尺寸按报告推演），工具栏新增 🌉 按钮，首次点击 `CzmlDataSource.load` 加载并 `viewer.flyTo` 到模型，再次点击切换显隐；附带底部预设视角面板（全线 / 主线俯视 / 主塔特写 / 西岛口），沿用参考页已验证的 ENU 相机参数，面板标题显式标注“示意模型（测试数据，非真实）”；`global/global.js?v=1.26` 升级为 `?v=1.28`，页面标题 1.25 → 1.28。
 - 手机镜像完整镜像条件放宽（不暴露电脑端登录密码）：中继 `fastapi/app/api/map.py` 以 `_can_full()` 替换原 `_same_account()` 判定——电脑端已登录时仍需同账号；**电脑端未登录时，已登录手机经电脑端「允许」可获得完整镜像**（电脑上无账号私有数据，开放不泄露）；未登录手机一律仅激光。同步用于断线恢复与 `map-approve`；`map_host_auth` 在「未登录→登录其他账号」时经 `_drop_full_controllers_except()` 回收已授予的完整镜像，防跨账号越权；审批弹窗按 `canFull` 显示「完整镜像/仅激光」，协议版本 3.1.0 → 3.2.0。前端 `AIsea.html` 接入提示、`map_remote.js` 审批说明、`map_mirror.js` 占用提示同步；脚本升级为 `map_remote.js?v=20261216a`、`map_mirror.js?v=20261216a`。**注意：后端需重新部署到 Render 才生效**。
 
+- 手机镜像两处修复（2026-12-16）：①「隐藏文字标注」后手机端图斑消失——手机本地加载图层（`loadLocalGeoJSON/KML/GML`）新增 `__baseStyle` 保存原始样式闭包，镜像端 `applyRemoteLabel()` 改为只按 `labelVisible` 过滤文字样式（`getText()` 过滤），不再整体 `applyLayerStyle`，几何样式保持不变；②长时间断开重连后手机推送图层丢失——手机推送文件成功时把 `{name,ext,text}` 存入 IndexedDB（库 `xliu-mirror`/表 `pushedLayers`），取得完整镜像后 `restorePushedLayers()` 自动补回地图（不自动缩放、标记 `persistedLocal` 免被清理逻辑误删），用户移除图层时同步删除持久化记录；`js/map.js`、`js/map_mirror.js` 版本升级为 `?v=20261216b`（`AIsea.html`）。
+
 ## 7. 执行顺序
 
 1. 共享数据层：`js/sea_use_data.js` + `data/sea_use/demo.geojson` + `demo.kml`。
