@@ -55,6 +55,7 @@ emap/
 | 跬步地球 | `global/index.html` | Cesium | 3D 地球，支持定位、测量、实时潮汐，及深中通道三维模型（CZML 示意模型，测试数据非真实，工具栏 🌉 加载 + 预设视角） |
 | CANVAS 地图 | `jsoncanvas/index.html` | 原生 Canvas + GeoJSON + jQuery UI | WebGIS 研发示例，支持放大/缩小/平移/全图 |
 | 三维用海（Three.js 版） | `sea3d/index.html` | Three.js r160 | 独立三维沙盘，日间海战风格，模拟西北陆地、东南开海，海洋分海床/水体/海面三层，展示棱体底/顶高程与管线逐节点高程，支持视角预设、高程夸张、拾取与本地导入；暂未接入跬步地图工具栏 |
+| 深中通道桥海三维 | `sea3d/shenzhong.html` | Three.js r160 | 深中通道 CZML（拉伸体/圆柱/线）+ 内伶仃洋实测海底地形 + 岸线叠合的独立三维场景，支持图层开关、1–5× 高程夸张、视角预设与构件点选；桥梁为示意测试数据，非真实工程 |
 | COVID-19 | `covid19/index.html` | echarts 4.9.0 | 2020 年全球疫情扩散与输入性风险分析（研学作品） |
 | 小刘游戏 | `games/index.html` | Three.js | 3D 体感空战游戏，支持键盘操作、手机扫码遥控、姿态体感、语音控制 |
 | 小刘听写 | `dictation/index.html` | Web Speech API + Edge TTS | 粘贴 AI 识别的词语，支持结果校对、每词朗读次数、词间停顿及播放控制；本机语音不可用时自动改用后端语音 |
