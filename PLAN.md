@@ -402,6 +402,8 @@ games 中继 -> 扩展 /map 命名空间 -> js/map_remote.js（电脑端）
 
 - 手机镜像两处修复（2026-12-16）：①「隐藏文字标注」后手机端图斑消失——手机本地加载图层（`loadLocalGeoJSON/KML/GML`）新增 `__baseStyle` 保存原始样式闭包，镜像端 `applyRemoteLabel()` 改为只按 `labelVisible` 过滤文字样式（`getText()` 过滤），不再整体 `applyLayerStyle`，几何样式保持不变；②长时间断开重连后手机推送图层丢失——手机推送文件成功时把 `{name,ext,text}` 存入 IndexedDB（库 `xliu-mirror`/表 `pushedLayers`），取得完整镜像后 `restorePushedLayers()` 自动补回地图（不自动缩放、标记 `persistedLocal` 免被清理逻辑误删），用户移除图层时同步删除持久化记录；`js/map.js`、`js/map_mirror.js` 版本升级为 `?v=20261216b`（`AIsea.html`）。
 
+- 手机镜像图层消失根因修正（2026-12-16，`v=20261216c`）：`js/map_mirror.js` 的 `localLayerGroups()` 返回的分组对象缺少 `kind` 字段，导致 `applyRemoteLayerState()` 清理逻辑用 `hostNames[group.kind + '|' + item.name]`（`group.kind` 为 `undefined`）永远匹配不到电脑端图层清单，于是每次图层状态广播（由"隐藏图层/隐藏标注"触发）都把手机端所有本地图层误判为"电脑端已删除"并删除镜像副本/隐藏其余图层——这才是"隐藏后图层消失"的真因（此前的标注样式与持久化改动并非根因）。修正：给分组补 `kind: 'dynamic'/'local'`；并把手机自身推送的图层标记 `persistedLocal`，不因电脑端缺失被清理（仅手机端手动移除才删）。
+
 ## 7. 执行顺序
 
 1. 共享数据层：`js/sea_use_data.js` + `data/sea_use/demo.geojson` + `demo.kml`。

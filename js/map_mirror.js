@@ -690,9 +690,11 @@
     function localLayerGroups() {
         return {
             dynamic: {
+                kind: 'dynamic',
                 items: Array.isArray(window.dynamicLayers) ? window.dynamicLayers : []
             },
             local: {
+                kind: 'local',
                 items: typeof localGeoJsonLayers !== 'undefined' && Array.isArray(localGeoJsonLayers)
                     ? localGeoJsonLayers
                     : (Array.isArray(window.localGeoJsonLayers) ? window.localGeoJsonLayers : [])
@@ -1479,6 +1481,9 @@
                 if (pushed) {
                     const layerName = res.name || pushed.name;
                     loadFileOnPhone(pushed.text, layerName, pushed.ext);
+                    const items = localLayerArray();
+                    const item = items && items.length ? items[items.length - 1] : null;
+                    if (item) item.persistedLocal = true; // 手机推送图层：不因电脑端缺失被清理
                     savePushedLayer({ name: layerName, ext: pushed.ext, text: pushed.text });
                 }
                 notify('电脑已加载 ' + (res.name || '图层') + '（' + (res.count || 0) + ' 个要素）', 'online');
