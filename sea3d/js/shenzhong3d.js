@@ -9,8 +9,11 @@ import { OrbitControls } from '../lib/OrbitControls.js';
 
 const DATA_BASE = '../global/data/';
 const CZML_URL = DATA_BASE + 'shenzhong.czml';
-const SEABED_URL = DATA_BASE + 'seabed_real.json';
-const COAST_URL = encodeURI(DATA_BASE + '内伶仃洋岸线.geojson');
+// 线上只部署 .gz（原始大文件被 .gitignore 排除）；本地开发可回退原始文件
+const SEABED_GZ = DATA_BASE + 'seabed_real.json.gz';
+const SEABED_RAW = DATA_BASE + 'seabed_real.json';
+const COAST_GZ = encodeURI(DATA_BASE + '内伶仃洋岸线.geojson.gz');
+const COAST_RAW = encodeURI(DATA_BASE + '内伶仃洋岸线.geojson');
 
 const dom = {
     viewport: document.getElementById('viewport'),
@@ -102,10 +105,29 @@ async function fetchJson(url) {
     return res.json();
 }
 
+async function fetchGzipJson(url) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('HTTP ' + res.status + ' ' + url);
+    const stream = res.body.pipeThrough(new DecompressionStream('gzip'));
+    return JSON.parse(await new Response(stream).text());
+}
+
+// 优先 .gz（体积小、已纳入版本库可部署）；失败或不支持时回退原始 JSON
+async function fetchData(gzUrl, rawUrl) {
+    if ('DecompressionStream' in window) {
+        try {
+            return await fetchGzipJson(gzUrl);
+        } catch (err) {
+            console.warn('gz 加载失败，回退原始文件：' + rawUrl, err);
+        }
+    }
+    return fetchJson(rawUrl);
+}
+
 async function init() {
     try {
         dom.loadingText.textContent = '读取海底地形…';
-        const seabed = await fetchJson(SEABED_URL);
+        const seabed = await fetchData(SEABED_GZ, SEABED_RAW);
         if (seabed.meta && seabed.meta.bbox) {
             const b = seabed.meta.bbox; // [minLon,maxLon,minLat,maxLat]
             LON0 = (b[0] + b[1]) / 2;
@@ -120,7 +142,7 @@ async function init() {
 
         dom.loadingText.textContent = '读取岸线…';
         try {
-            const coast = await fetchJson(COAST_URL);
+            const coast = await fetchData(COAST_GZ, COAST_RAW);
             buildCoast(coast);
         } catch (err) {
             console.warn('岸线加载失败，已跳过', err);

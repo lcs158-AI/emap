@@ -404,7 +404,7 @@ games 中继 -> 扩展 /map 命名空间 -> js/map_remote.js（电脑端）
 
 - 手机镜像图层消失根因修正（2026-12-16，`v=20261216c`）：`js/map_mirror.js` 的 `localLayerGroups()` 返回的分组对象缺少 `kind` 字段，导致 `applyRemoteLayerState()` 清理逻辑用 `hostNames[group.kind + '|' + item.name]`（`group.kind` 为 `undefined`）永远匹配不到电脑端图层清单，于是每次图层状态广播（由"隐藏图层/隐藏标注"触发）都把手机端所有本地图层误判为"电脑端已删除"并删除镜像副本/隐藏其余图层——这才是"隐藏后图层消失"的真因（此前的标注样式与持久化改动并非根因）。修正：给分组补 `kind: 'dynamic'/'local'`；并把手机自身推送的图层标记 `persistedLocal`，不因电脑端缺失被清理（仅手机端手动移除才删）。
 
-- 深中通道桥海三维（Three.js 独立页，2026-12-16）：新增 `sea3d/shenzhong.html` + `sea3d/js/shenzhong3d.js`，复用 `sea3d/lib` 的 three/OrbitControls，不改现有三维用海页面；把 `global/data/shenzhong.czml`（54 拉伸体 / 221 圆柱 / 74 线 / 6 标注）与 `seabed_real.json`（70988 顶点 / 140608 三角面实测地形）统一到以地形中心为原点的局部米制坐标（x 东、z 南、y 高程），叠加 `内伶仃洋岸线.geojson` 参考线与半透明海面。CZML 圆柱按「orientation(local→ECEF) 先还原 ENU 再转场景」处理；支持地形/桥梁/岸线/海面/标注开关、1–5× 高程夸张、全线/俯视/桥面/低空斜视预设与构件点击名称。默认以桥区+实测地形范围取景（岸线包络更大，不作严格边界）；页面与摘要显式标注“示意测试数据，非真实工程”。海面随后升级为 120×60 分段顶点波浪（三组正弦叠加）+ 透明度 0.24–0.36 呼吸变化，脚本版本 `shenzhong3d.js?v=20261216b`。
+- 深中通道桥海三维（Three.js 独立页，2026-12-16）：新增 `sea3d/shenzhong.html` + `sea3d/js/shenzhong3d.js`，复用 `sea3d/lib` 的 three/OrbitControls，不改现有三维用海页面；把 `global/data/shenzhong.czml`（54 拉伸体 / 221 圆柱 / 74 线 / 6 标注）与 `seabed_real.json`（70988 顶点 / 140608 三角面实测地形）统一到以地形中心为原点的局部米制坐标（x 东、z 南、y 高程），叠加 `内伶仃洋岸线.geojson` 参考线与半透明海面。CZML 圆柱按「orientation(local→ECEF) 先还原 ENU 再转场景」处理；支持地形/桥梁/岸线/海面/标注开关、1–5× 高程夸张、全线/俯视/桥面/低空斜视预设与构件点击名称。默认以桥区+实测地形范围取景（岸线包络更大，不作严格边界）；页面与摘要显式标注“示意测试数据，非真实工程”。海面随后升级为 120×60 分段顶点波浪（三组正弦叠加）+ 透明度 0.24–0.36 呼吸变化，脚本版本 `shenzhong3d.js?v=20261216b`。线上 404 修复：原始 `seabed_real.json` 与岸线 geojson 被 `.gitignore` 排除不部署，改为优先加载已版本化的 `seabed_real.json.gz` 与新增的 `内伶仃洋岸线.geojson.gz`（`DecompressionStream('gzip')` 解压，不支持或失败时回退原始文件），脚本版本 `?v=20261216c`。
 
 ## 7. 执行顺序
 
