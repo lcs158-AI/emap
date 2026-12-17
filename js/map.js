@@ -1,4 +1,4 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿//================== 地图初始化 ====================
+﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿//================== 地图初始化 ====================
 // 触摸检测
 const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
 document.body.classList.add(isTouchDevice ? 'touch' : 'no-touch');
@@ -26,11 +26,21 @@ const esriImagery = new ol.layer.Tile({
     })
 });
 
+// Esri路网图层（底图切换第三种）
+const esriStreet = new ol.layer.Tile({
+    visible: false,
+    source: new ol.source.XYZ({
+        url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+        crossOrigin: 'anonymous', maxZoom: 19
+    })
+});
+
 // 视图
 const view = new ol.View({
     center: ol.proj.fromLonLat(initCenter),
     zoom: initZoom,
-    projection: 'EPSG:3857'
+    projection: 'EPSG:3857',
+    constrainRotation: false
 });
 
 // 地图
@@ -40,6 +50,7 @@ window.map = map;
 
 // 按顺序添加图层
 map.addLayer(esriImagery);
+map.addLayer(esriStreet);
 
 // 检查是否在 lzywhy.com 域名下运行
 function isOnLzywhyDomain() {
@@ -58,7 +69,8 @@ if (isOnLzywhyDomain()) {
 
 // 确保标注层始终在最上面
 function bringCvaLayerToTop() {
-    if (isOnLzywhyDomain()) {
+    const layers = map.getLayers().getArray();
+    if (layers.includes(cvaLayer)) {
         map.removeLayer(cvaLayer);
         map.addLayer(cvaLayer);
     }
@@ -446,26 +458,61 @@ document.getElementById('locateBtn').addEventListener('click', function () {
     }
 });
 
-// ==================== 切换底图 ====================
+// ==================== 切换底图（天地图 / 遥感 / 路网 三选一） ====================
 const switchBtn = document.getElementById('switchBaseMapBtn');
-switchBtn.addEventListener('click', function () {
-    const isVectorVisible = vecLayer.getVisible();
-    if (isVectorVisible) {
-        // 切换到影像图
-        vecLayer.setVisible(false);
-        cvaLayer.setVisible(true); // 保持标注层可见
-        esriImagery.setVisible(true);
-        // 确保标注层在影像层上面
-        bringCvaLayerToTop();
-        this.classList.add('active');
-    } else {
-        // 切换到矢量图
-        vecLayer.setVisible(true);
-        cvaLayer.setVisible(true);
-        esriImagery.setVisible(false);
-        this.classList.remove('active');
-    }
-});
+const baseMapDropdown = document.getElementById('baseMapDropdown');
+// 当前底图模式：vector=天地图，imagery=遥感，street=路网
+let currentBaseMap = isOnLzywhyDomain() ? 'vector' : 'imagery';
+
+function ensureTiandituLayers() {
+    const layers = map.getLayers().getArray();
+    if (!layers.includes(vecLayer)) map.addLayer(vecLayer);
+    if (!layers.includes(cvaLayer)) map.addLayer(cvaLayer);
+}
+
+function updateBaseMenuActive(mode) {
+    if (!baseMapDropdown) return;
+    baseMapDropdown.querySelectorAll('[data-base-mode]').forEach(function (el) {
+        el.classList.toggle('active', el.getAttribute('data-base-mode') === mode);
+    });
+}
+
+function setBaseMap(mode) {
+    const next = (mode === 'imagery' || mode === 'street') ? mode : 'vector';
+    if (next === 'vector') ensureTiandituLayers();
+    // 遥感底图上需叠加天地图标识，确保 cva 标注层已加入
+    if (next === 'imagery' && !map.getLayers().getArray().includes(cvaLayer)) map.addLayer(cvaLayer);
+    vecLayer.setVisible(next === 'vector');
+    // 天地图与遥感都显示 cva 标识；路网自带注记不叠加
+    cvaLayer.setVisible(next === 'vector' || next === 'imagery');
+    esriImagery.setVisible(next === 'imagery');
+    esriStreet.setVisible(next === 'street');
+    if (next === 'vector' || next === 'imagery') bringCvaLayerToTop();
+    currentBaseMap = next;
+    if (switchBtn) switchBtn.classList.toggle('active', next !== 'vector');
+    updateBaseMenuActive(next);
+}
+
+if (switchBtn && baseMapDropdown) {
+    switchBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        baseMapDropdown.style.display = baseMapDropdown.style.display === 'block' ? 'none' : 'block';
+    });
+    baseMapDropdown.querySelectorAll('[data-base-mode]').forEach(function (el) {
+        el.addEventListener('click', function () {
+            setBaseMap(this.getAttribute('data-base-mode'));
+            baseMapDropdown.style.display = 'none';
+        });
+    });
+}
+
+// 供手机遥控/镜像复用
+window.setBaseMapMode = setBaseMap;
+window.getBaseMapMode = function () { return currentBaseMap; };
+window.toggleBaseMap = function () { setBaseMap(currentBaseMap === 'vector' ? 'imagery' : 'vector'); };
+
+// 初始化底图状态（保持原行为：线上默认天地图，本地默认遥感）
+setBaseMap(currentBaseMap);
 
 // ==================== 测量功能 ====================
 const measureLayer = new ol.layer.Vector({
@@ -692,6 +739,10 @@ measureAreaBtn.addEventListener('click', function () {
     } else {
         activateMeasurement('area');
     }
+});
+
+document.getElementById('measureClearBtn').addEventListener('click', function () {
+    deactivateMeasurement();
 });
 
 // ==================== 视域生成功能 ====================
@@ -1764,6 +1815,19 @@ async function loadLayersFromConfig(configUrl) {
         // 加载所有图层到临时数组
         for (let i = 0; i < config.layers.length; i++) {
             const layerConfig = config.layers[i];
+
+            // 新增类型分支：本地云瓦片与 GeoJSON 共用末尾的图层装配流程
+            if (layerConfig.type === 'xlc') {
+                if (!window.XLC || !layerConfig.id) continue;
+                if (loadingProgress) {
+                    loadingProgress.textContent = `加载图层 ${i + 1}/${config.layers.length}: ${layerConfig.name || layerConfig.id}`;
+                }
+                const xlcMeta = await window.XLC.meta(layerConfig.id);
+                const xlcItem = xlcMeta ? window.XLC.makeItem(xlcMeta, layerConfig) : null;
+                if (xlcItem) layersToAdd.push(xlcItem);
+                continue;
+            }
+
             if (!layerConfig.geojson_path) continue;
 
             // 更新加载进度
@@ -1874,9 +1938,182 @@ async function loadLayersFromConfig(configUrl) {
 
 let layerPanelVisible = true; // 面板当前是否可见
 
+/**
+ * 交换两个图层在地图图层集合中的位置，其他图层相对顺序不变
+ */
+function swapLayerPositions(layerA, layerB) {
+    if (!layerA || !layerB || !window.map) return;
+    const layers = map.getLayers();
+    const arr = layers.getArray();
+    const ia = arr.indexOf(layerA);
+    const ib = arr.indexOf(layerB);
+    if (ia < 0 || ib < 0 || ia === ib) return;
+    const lowIndex = Math.min(ia, ib);
+    const highIndex = Math.max(ia, ib);
+    const lowerLayer = ia < ib ? layerA : layerB;
+    const upperLayer = ia < ib ? layerB : layerA;
+    layers.removeAt(highIndex);
+    layers.removeAt(lowIndex);
+    layers.insertAt(lowIndex, lowerLayer);
+    layers.insertAt(lowIndex + 1, upperLayer);
+    map.render();
+}
+
+/**
+ * 组内上移/下移图层（数组索引越大越靠上）
+ * @param {Array} items 图层数组
+ * @param {number} index 当前索引
+ * @param {number} dir 1 上移（更靠上），-1 下移（更靠下）
+ * @returns {boolean} 是否发生移动
+ */
+function moveLayerWithinGroup(items, index, dir) {
+    if (!Array.isArray(items)) return false;
+    const target = index + dir;
+    if (index < 0 || target < 0 || target >= items.length) return false;
+    const current = items[index];
+    const neighbor = items[target];
+    if (!current || !neighbor || !current.layer || !neighbor.layer) return false;
+    items[index] = neighbor;
+    items[target] = current;
+    swapLayerPositions(current.layer, neighbor.layer);
+    return true;
+}
+
+/**
+ * 手机镜像遥控端：渲染电脑端图层清单（行数据来自宿主广播）。
+ * 行内操作只下发指令，不直接改本地图层。
+ */
+function renderMirrorLayerRows(panel, bridge) {
+    panel.classList.add('mirror-remote');
+    const rows = (bridge.getRows ? bridge.getRows() : []) || [];
+    if (!rows.length) {
+        const empty = document.createElement('div');
+        empty.className = 'mirror-layer-empty';
+        empty.textContent = '电脑端暂无图层';
+        panel.appendChild(empty);
+        return;
+    }
+    const canOp = bridge.canOperate ? bridge.canOperate() : true;
+    const sections = [
+        { kind: 'local', title: '本地图层' },
+        { kind: 'dynamic', title: '配置图层' }
+    ];
+    sections.forEach(function (section) {
+        const items = rows.filter(function (row) {
+            return row.kind === section.kind;
+        }).sort(function (a, b) {
+            return b.order - a.order;
+        });
+        if (!items.length) return;
+
+        const titleEl = document.createElement('div');
+        titleEl.className = 'mirror-layer-section';
+        titleEl.textContent = section.title;
+        panel.appendChild(titleEl);
+
+        items.forEach(function (row, displayIndex) {
+            const div = document.createElement('div');
+            div.className = 'mirror-layer-row';
+
+            const left = document.createElement('div');
+            left.className = 'mirror-layer-left';
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.checked = !!row.visible;
+            checkbox.disabled = !canOp;
+            checkbox.addEventListener('change', function (e) {
+                if (bridge.setVisibility) bridge.setVisibility(row.id, e.target.checked);
+            });
+            const nameEl = document.createElement('span');
+            nameEl.className = 'mirror-layer-name';
+            nameEl.textContent = row.name;
+            left.appendChild(checkbox);
+            left.appendChild(nameEl);
+
+            const btnUp = makeMirrorBtn('▲', '上移一层（更靠上）',
+                !canOp || displayIndex === 0, function () {
+                    if (bridge.move) bridge.move(row.id, 1);
+                });
+            const btnDown = makeMirrorBtn('▼', '下移一层（更靠下）',
+                !canOp || displayIndex === items.length - 1, function () {
+                    if (bridge.move) bridge.move(row.id, -1);
+                });
+            const btnLabel = makeMirrorBtn('🏷️',
+                row.labelField ? '显示/隐藏文字标注' : '电脑端未设置标注字段',
+                !canOp || !row.labelField, function () {
+                    if (bridge.setLabel) bridge.setLabel(row.id, !row.labelVisible);
+                });
+            if (row.labelVisible) btnLabel.classList.add('is-on');
+            const btnZoom = makeMirrorBtn('🔍', '缩放到图层', !canOp, function () {
+                if (bridge.zoom) bridge.zoom(row.id);
+            });
+            const btnRemove = makeMirrorBtn('🗑️', '移除图层', !canOp, function () {
+                if (!window.confirm('确定在电脑端移除图层「' + row.name + '」？')) return;
+                if (bridge.remove) bridge.remove(row.id);
+            });
+
+            div.appendChild(left);
+            [btnUp, btnDown, btnLabel, btnZoom, btnRemove].forEach(function (btn) {
+                div.appendChild(btn);
+            });
+            panel.appendChild(div);
+        });
+    });
+}
+
+function makeMirrorBtn(text, title, disabled, onClick) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = text;
+    btn.title = title;
+    btn.className = 'mirror-layer-btn';
+    btn.disabled = !!disabled;
+    btn.addEventListener('click', onClick);
+    return btn;
+}
+
+function bindLayerPanelToggle(panel) {
+    // 添加工具栏按钮事件（如果不存在则添加）
+    let toggleBtn = document.getElementById('toggleLayerPanelBtn');
+    if (!toggleBtn) {
+        // 如果按钮不在工具栏，动态创建（但通常已在 HTML 中）
+        const toolbar = document.querySelector('.toolbar');
+        if (toolbar) {
+            toggleBtn = document.createElement('button');
+            toggleBtn.id = 'toggleLayerPanelBtn';
+            toggleBtn.className = 'action-btn';
+            toggleBtn.setAttribute('data-title', '图层管理');
+            toggleBtn.textContent = '🗂️';
+            toolbar.appendChild(toggleBtn);
+        }
+    }
+    if (toggleBtn) {
+        if (layerPanelVisible) toggleBtn.classList.add('active');
+        // 面板会反复重建，工具栏按钮只绑定一次，避免点击被叠加多次
+        if (toggleBtn.dataset.layerToggleBound === '1') return;
+        toggleBtn.dataset.layerToggleBound = '1';
+        toggleBtn.addEventListener('click', () => {
+            // 面板会重建，这里始终操作当前面板
+            const current = document.getElementById('layerControl');
+            if (!current) return;
+            if (current.style.display === 'none') {
+                current.style.display = 'block';
+                layerPanelVisible = true;
+                toggleBtn.classList.add('active');
+            } else {
+                current.style.display = 'none';
+                layerPanelVisible = false;
+                toggleBtn.classList.remove('active');
+            }
+        });
+    }
+}
+
 function createLayerControl() {
     // 如果面板已存在，先移除（避免重复）
     const oldPanel = document.getElementById('layerControl');
+    // 记住当前可见状态，重建后保持一致
+    const keepVisible = oldPanel ? oldPanel.style.display !== 'none' : layerPanelVisible;
     if (oldPanel) oldPanel.remove();
     
     // 创建新面板
@@ -1893,6 +2130,7 @@ function createLayerControl() {
     panel.style.minWidth = '150px';
     panel.style.maxHeight = '60vh';
     panel.style.overflowY = 'auto';
+    if (!keepVisible) panel.style.display = 'none';
     document.body.appendChild(panel);
     
     // 面板头部：标题 + 关闭按钮
@@ -1965,6 +2203,15 @@ function createLayerControl() {
         panel.style.cursor = 'default';
     });
     
+    // 手机镜像遥控端：行数据来自电脑端广播，操作只下发指令
+    const mirrorBridge = (window.MirrorLayerBridge && window.MirrorLayerBridge.enabled)
+        ? window.MirrorLayerBridge : null;
+    if (mirrorBridge) {
+        renderMirrorLayerRows(panel, mirrorBridge);
+        bindLayerPanelToggle(panel);
+        return;
+    }
+
     // 添加本地 GeoJSON 图层列表
     if (localGeoJsonLayers.length > 0) {
         const localTitle = document.createElement('div');
@@ -1976,7 +2223,10 @@ function createLayerControl() {
         localTitle.style.color = '#666';
         panel.appendChild(localTitle);
         
-        localGeoJsonLayers.forEach((item, index) => {
+        // 顶层在上：反转副本渲染，避免改动数组本身
+        const localDisplay = localGeoJsonLayers.slice().reverse();
+        localDisplay.forEach((item) => {
+            const index = localGeoJsonLayers.indexOf(item);
             const div = document.createElement('div');
             div.style.marginBottom = '8px';
             div.style.padding = '5px';
@@ -2001,6 +2251,7 @@ function createLayerControl() {
                 const isVisible = e.target.checked;
                 item.layer.setVisible(isVisible);
                 item.visible = isVisible;
+                if (window.MapRemoteLayerChanged) window.MapRemoteLayerChanged();
             });
             
             const label = document.createElement('label');
@@ -2041,6 +2292,44 @@ function createLayerControl() {
                 localGeoJsonLayers.splice(index, 1);
                 // 重新创建图层控制面板
                 createLayerControl();
+                if (window.MapRemoteLayerChanged) window.MapRemoteLayerChanged();
+            });
+            
+            // 图层顺序调整：▲ 上移一层（更靠上），▼ 下移一层（更靠下）
+            const upBtn = document.createElement('button');
+            upBtn.textContent = '▲';
+            upBtn.title = '上移一层（更靠上）';
+            upBtn.style.background = 'none';
+            upBtn.style.border = 'none';
+            upBtn.style.fontSize = '12px';
+            upBtn.style.padding = '2px 3px';
+            upBtn.style.color = '#666';
+            upBtn.disabled = index >= localGeoJsonLayers.length - 1;
+            upBtn.style.cursor = upBtn.disabled ? 'default' : 'pointer';
+            upBtn.style.opacity = upBtn.disabled ? '0.3' : '1';
+            upBtn.addEventListener('click', () => {
+                if (moveLayerWithinGroup(localGeoJsonLayers, index, 1)) {
+                    createLayerControl();
+                    if (window.MapRemoteLayerChanged) window.MapRemoteLayerChanged();
+                }
+            });
+            
+            const downBtn = document.createElement('button');
+            downBtn.textContent = '▼';
+            downBtn.title = '下移一层（更靠下）';
+            downBtn.style.background = 'none';
+            downBtn.style.border = 'none';
+            downBtn.style.fontSize = '12px';
+            downBtn.style.padding = '2px 3px';
+            downBtn.style.color = '#666';
+            downBtn.disabled = index <= 0;
+            downBtn.style.cursor = downBtn.disabled ? 'default' : 'pointer';
+            downBtn.style.opacity = downBtn.disabled ? '0.3' : '1';
+            downBtn.addEventListener('click', () => {
+                if (moveLayerWithinGroup(localGeoJsonLayers, index, -1)) {
+                    createLayerControl();
+                    if (window.MapRemoteLayerChanged) window.MapRemoteLayerChanged();
+                }
             });
             
             // 标注显示切换按钮（红=显示，灰=隐藏）
@@ -2069,9 +2358,12 @@ function createLayerControl() {
                 item.style.labelVisible = !isLabelOn();
                 applyLayerStyle(item.layer, item.style);
                 refreshLabelBtn();
+                if (window.MapRemoteLayerChanged) window.MapRemoteLayerChanged();
             });
 
             layerHeader.appendChild(leftSection);
+            layerHeader.appendChild(upBtn);
+            layerHeader.appendChild(downBtn);
             layerHeader.appendChild(labelBtn);
             layerHeader.appendChild(infoBtn);
             layerHeader.appendChild(removeBtn);
@@ -2130,7 +2422,10 @@ function createLayerControl() {
         dynamicTitle.style.color = '#666';
         panel.appendChild(dynamicTitle);
         
-        window.dynamicLayers.reverse().forEach((item, index) => {
+        // 顶层在上：反转副本渲染，避免原地 reverse 打乱数组顺序
+        const dynamicDisplay = window.dynamicLayers.slice().reverse();
+        dynamicDisplay.forEach((item) => {
+            const index = window.dynamicLayers.indexOf(item);
             const div = document.createElement('div');
             div.style.marginBottom = '8px';
             div.style.padding = '5px';
@@ -2155,6 +2450,7 @@ function createLayerControl() {
                 const isVisible = e.target.checked;
                 item.layer.setVisible(isVisible);
                 item.visible = isVisible;
+                if (window.MapRemoteLayerChanged) window.MapRemoteLayerChanged();
             });
             
             const label = document.createElement('label');
@@ -2192,9 +2488,47 @@ function createLayerControl() {
                 // 从地图中移除图层
                 map.removeLayer(item.layer);
                 // 从动态图层列表中移除
-                dynamicLayers.splice(index, 1);
+                window.dynamicLayers.splice(index, 1);
                 // 重新创建图层控制面板
                 createLayerControl();
+                if (window.MapRemoteLayerChanged) window.MapRemoteLayerChanged();
+            });
+            
+            // 图层顺序调整：▲ 上移一层（更靠上），▼ 下移一层（更靠下）
+            const upBtn = document.createElement('button');
+            upBtn.textContent = '▲';
+            upBtn.title = '上移一层（更靠上）';
+            upBtn.style.background = 'none';
+            upBtn.style.border = 'none';
+            upBtn.style.fontSize = '12px';
+            upBtn.style.padding = '2px 3px';
+            upBtn.style.color = '#666';
+            upBtn.disabled = index >= window.dynamicLayers.length - 1;
+            upBtn.style.cursor = upBtn.disabled ? 'default' : 'pointer';
+            upBtn.style.opacity = upBtn.disabled ? '0.3' : '1';
+            upBtn.addEventListener('click', () => {
+                if (moveLayerWithinGroup(window.dynamicLayers, index, 1)) {
+                    createLayerControl();
+                    if (window.MapRemoteLayerChanged) window.MapRemoteLayerChanged();
+                }
+            });
+            
+            const downBtn = document.createElement('button');
+            downBtn.textContent = '▼';
+            downBtn.title = '下移一层（更靠下）';
+            downBtn.style.background = 'none';
+            downBtn.style.border = 'none';
+            downBtn.style.fontSize = '12px';
+            downBtn.style.padding = '2px 3px';
+            downBtn.style.color = '#666';
+            downBtn.disabled = index <= 0;
+            downBtn.style.cursor = downBtn.disabled ? 'default' : 'pointer';
+            downBtn.style.opacity = downBtn.disabled ? '0.3' : '1';
+            downBtn.addEventListener('click', () => {
+                if (moveLayerWithinGroup(window.dynamicLayers, index, -1)) {
+                    createLayerControl();
+                    if (window.MapRemoteLayerChanged) window.MapRemoteLayerChanged();
+                }
             });
             
             // 标注显示切换按钮（红=显示，灰=隐藏）
@@ -2223,9 +2557,12 @@ function createLayerControl() {
                 item.style.labelVisible = !isLabelOn();
                 applyLayerStyle(item.layer, item.style);
                 refreshLabelBtn();
+                if (window.MapRemoteLayerChanged) window.MapRemoteLayerChanged();
             });
 
             layerHeader.appendChild(leftSection);
+            layerHeader.appendChild(upBtn);
+            layerHeader.appendChild(downBtn);
             layerHeader.appendChild(labelBtn);
             layerHeader.appendChild(infoBtn);
             layerHeader.appendChild(removeBtn);
@@ -2260,35 +2597,23 @@ function createLayerControl() {
     }
     
     // 添加工具栏按钮事件（如果不存在则添加）
-    let toggleBtn = document.getElementById('toggleLayerPanelBtn');
-    if (!toggleBtn) {
-        // 如果按钮不在工具栏，动态创建（但通常已在 HTML 中）
-        const toolbar = document.querySelector('.toolbar');
-        if (toolbar) {
-            toggleBtn = document.createElement('button');
-            toggleBtn.id = 'toggleLayerPanelBtn';
-            toggleBtn.className = 'action-btn';
-            toggleBtn.setAttribute('data-title', '图层管理');
-            toggleBtn.textContent = '🗂️';
-            toolbar.appendChild(toggleBtn);
-        }
-    }
-    if (toggleBtn) {
-        toggleBtn.addEventListener('click', () => {
-            if (panel.style.display === 'none') {
-                panel.style.display = 'block';
-                layerPanelVisible = true;
-                toggleBtn.classList.add('active');
-            } else {
-                panel.style.display = 'none';
-                layerPanelVisible = false;
-                toggleBtn.classList.remove('active');
-            }
-        });
-        // 初始同步按钮状态
-        if (layerPanelVisible) toggleBtn.classList.add('active');
-    }
+    bindLayerPanelToggle(panel);
 }
+
+// 手机镜像工具栏等外部入口：显示/隐藏图层管理面板
+window.toggleLayerControl = function () {
+    let panel = document.getElementById('layerControl');
+    if (!panel) {
+        layerPanelVisible = true;
+        createLayerControl();
+        return;
+    }
+    const show = panel.style.display === 'none';
+    panel.style.display = show ? 'block' : 'none';
+    layerPanelVisible = show;
+    const toggleBtn = document.getElementById('toggleLayerPanelBtn');
+    if (toggleBtn) toggleBtn.classList.toggle('active', show);
+};
 // 获取URL参数，决定加载哪个配置文件
 function getConfigUrlFromParams() {
     const urlParams = new URLSearchParams(window.location.search);
@@ -2310,8 +2635,9 @@ function getConfigUrlFromParams() {
 const configUrl = getConfigUrlFromParams();
 console.log('最终配置文件 URL:', configUrl);
 if (configUrl) {
-    loadLayersFromConfig(configUrl);
+    window.mapConfigReady = loadLayersFromConfig(configUrl);
 } else {
+    window.mapConfigReady = Promise.resolve();
     console.log('未指定配置文件，跳过图层加载。使用 ?config=xxx.json 参数指定配置文件');
 }
 console.log('地图加载完成');
@@ -2429,7 +2755,7 @@ if (geoJsonFileInput) {
                         // 加载 GML
                         try {
                             console.log('GML 文件读取成功，准备加载到地图');
-                            loadLocalGML(event.target.result, file.name.replace(/\.gml$/i, ''));
+                            loadLocalGML(event.target.result, file.name.replace(/\.gml$/i, ''), { fileName: file.name, format: 'gml' });
                         } catch (parseError) {
                             console.error('GML 解析失败:', parseError);
                             throw new Error('GML 文件解析失败: ' + parseError.message);
@@ -2493,6 +2819,65 @@ let localGeoJsonLayers = [];
 // 暴露到 window 供 layer_editor.js 访问
 window.localGeoJsonLayers = localGeoJsonLayers;
 
+// 本地矢量数据自动识别标签字段的候选（按优先级）
+const LOCAL_LABEL_CANDIDATES = ['name', 'Name', 'NAME', '名称', '地名', '标题', 'title', 'Title', 'label'];
+
+/**
+ * 从要素属性中自动识别标签字段
+ * 只采用候选字段，且要求至少一个要素有非空值，避免误标 ID、编码等字段。
+ * @param {ol.Feature[]} features
+ * @returns {string} 命中的字段名，未命中返回空串
+ */
+function detectLabelField(features) {
+    if (!Array.isArray(features) || features.length === 0) return '';
+    const keys = new Set();
+    const sample = features.slice(0, 20);
+    sample.forEach(function(feature) {
+        const properties = feature.getProperties();
+        Object.keys(properties).forEach(function(key) {
+            if (key !== 'geometry') keys.add(key);
+        });
+    });
+    for (let i = 0; i < LOCAL_LABEL_CANDIDATES.length; i++) {
+        const field = LOCAL_LABEL_CANDIDATES[i];
+        if (!keys.has(field)) continue;
+        const hasValue = sample.some(function(feature) {
+            const value = feature.get(field);
+            return value !== undefined && value !== null && String(value).trim() !== '';
+        });
+        if (hasValue) return field;
+    }
+    return '';
+}
+
+/**
+ * 写入标签字段元数据：要素级供弹窗/悬浮提示读取，图层级供样式编辑器读取
+ */
+function bindLocalLayerLabel(features, layer, labelField) {
+    if (layer) layer.set('labelField', labelField);
+    if (!Array.isArray(features)) return;
+    features.forEach(function(feature) {
+        feature.set('layer', { labelField: labelField, linkField: '' });
+    });
+}
+
+/**
+ * 生成要素的标签文字样式；无标签字段或该要素无值时返回 null
+ */
+function localLabelText(feature, labelField, geomType) {
+    if (!labelField) return null;
+    const value = feature.get(labelField);
+    if (value === undefined || value === null || String(value).trim() === '') return null;
+    return new ol.style.Text({
+        text: String(value),
+        font: '12px sans-serif',
+        fill: new ol.style.Fill({ color: '#333' }),
+        stroke: new ol.style.Stroke({ color: '#fff', width: 2 }),
+        offsetY: (geomType === 'Point' || geomType === 'MultiPoint') ? -15 : 0
+    });
+}
+
+
 /**
  * 加载本地 GeoJSON 数据到地图
  * @param {Object} geoJson - GeoJSON 对象
@@ -2509,6 +2894,7 @@ function loadLocalGeoJSON(geoJson, name, fileInfo) {
         });
         
         console.log('成功加载本地 GeoJSON:', name, '要素数量:', features.length);
+        const labelField = detectLabelField(features);
 
         // 每个图层只创建一次默认样式，避免渲染时重复实例化
         const pointStyle = new ol.style.Style({
@@ -2543,16 +2929,22 @@ function loadLocalGeoJSON(geoJson, name, fileInfo) {
             source: new ol.source.Vector({ features }),
             style: function(feature) {
                 const geometry = feature.getGeometry();
-                return geometry ? (styleCache[geometry.getType()] || emptyStyle) : emptyStyle;
+                if (!geometry) return emptyStyle;
+                const base = styleCache[geometry.getType()] || emptyStyle;
+                const text = localLabelText(feature, labelField, geometry.getType());
+                return text ? [base, new ol.style.Style({ text: text })] : base;
             },
             visible: true,
             properties: {
-                labelField: '',
+                labelField: labelField,
                 linkField: ''
             },
             name: name
         });
         
+        // 写入标签字段：点击/悬浮弹窗与标注渲染都依赖它
+        bindLocalLayerLabel(features, vectorLayer, labelField);
+
         // 添加到地图
         map.addLayer(vectorLayer);
         
@@ -2561,7 +2953,9 @@ function loadLocalGeoJSON(geoJson, name, fileInfo) {
             layer: vectorLayer,
             name: name,
             visible: true,
-            style: {}, // 初始化空样式对象
+            style: labelField ? { labelField: labelField, labelVisible: true } : {}, // 初始化样式对象
+            labelField: labelField,
+            __baseStyle: vectorLayer.getStyle(), // 原始样式闭包：镜像端切标注时复用，避免几何样式被整体替换
             fileInfo: fileInfo || { fileName: name + '.geojson', format: 'geojson' },
             editable: false
         });
@@ -2597,23 +2991,33 @@ function loadLocalKML(kmlText, name, fileInfo) {
             writeStyle: false
         });
         
+        // 部分导出工具（如 DJI Terra）会把 KML 命名空间写成
+        // "http://www.opengis.net/kml/2.2 "（末尾带空格），OpenLayers 会判定为非 KML，
+        // 解析结果是 0 个要素。这里统一去掉命名空间值里的空白再解析。
+        const safeKmlText = String(kmlText).replace(
+            /(xmlns(?::[\w.-]+)?\s*=\s*["'])\s*(https?:\/\/(?:www\.opengis\.net\/kml\/2\.2|earth\.google\.com\/kml\/2\.1))[^"']*(["'])/gi,
+            '$1$2$3'
+        );
+
         // 解析 KML 数据
-        const features = kmlFormat.readFeatures(kmlText, {
+        const features = kmlFormat.readFeatures(safeKmlText, {
             dataProjection: 'EPSG:4326',
             featureProjection: 'EPSG:3857'
         });
         
         console.log('成功加载本地 KML:', name, '要素数量:', features.length);
+        // 优先使用数据中的标签字段，KML 无匹配时沿用 name
+        const labelField = detectLabelField(features) || 'name';
         
         // 为每个要素设置图层信息
         features.forEach(feature => {
             feature.set('layer', {
-                labelField: 'name', // KML 通常使用 name 字段作为标签
+                labelField: labelField,
                 linkField: ''
             });
             
             // 打印要素属性，用于调试
-            console.log('KML要素:', feature.get('name'), feature.getGeometry().getType());
+            console.log('KML要素:', feature.get(labelField), feature.getGeometry().getType());
         });
         
         // 创建矢量图层
@@ -2622,6 +3026,7 @@ function loadLocalKML(kmlText, name, fileInfo) {
             style: function(feature) {
                 // 强制使用自定义样式，确保点可见
                 const geometryType = feature.getGeometry().getType();
+                const textStyle = localLabelText(feature, labelField, geometryType);
                 
                 if (geometryType === 'Point') {
                     return new ol.style.Style({
@@ -2630,19 +3035,15 @@ function loadLocalKML(kmlText, name, fileInfo) {
                             fill: new ol.style.Fill({ color: 'rgba(255, 0, 0, 0.8)' }), // 红色
                             stroke: new ol.style.Stroke({ color: '#fff', width: 2 })
                         }),
-                        text: new ol.style.Text({
-                            text: feature.get('name') || '',
-                            offsetY: -15,
-                            fill: new ol.style.Fill({ color: '#333' }),
-                            stroke: new ol.style.Stroke({ color: '#fff', width: 2 })
-                        })
+                        text: textStyle
                     });
                 } else if (geometryType === 'LineString' || geometryType === 'MultiLineString') {
                     return new ol.style.Style({
                         stroke: new ol.style.Stroke({
                             color: 'rgba(54, 162, 235, 0.9)',
                             width: 3
-                        })
+                        }),
+                        text: textStyle
                     });
                 } else if (geometryType === 'Polygon' || geometryType === 'MultiPolygon') {
                     return new ol.style.Style({
@@ -2652,7 +3053,8 @@ function loadLocalKML(kmlText, name, fileInfo) {
                         stroke: new ol.style.Stroke({
                             color: 'rgba(75, 192, 192, 0.9)',
                             width: 2
-                        })
+                        }),
+                        text: textStyle
                     });
                 }
                 
@@ -2660,7 +3062,7 @@ function loadLocalKML(kmlText, name, fileInfo) {
             },
             visible: true,
             properties: {
-                labelField: 'name', // KML 通常使用 name 字段作为标签
+                labelField: labelField,
                 linkField: ''
             },
             name: name
@@ -2674,8 +3076,9 @@ function loadLocalKML(kmlText, name, fileInfo) {
             layer: vectorLayer,
             name: name,
             visible: true,
-            style: {}, // 初始化空样式对象
-            labelField: 'name', // 默认使用 name 字段作为标签
+            style: labelField ? { labelField: labelField, labelVisible: true } : {}, // 初始化样式对象
+            labelField: labelField,
+            __baseStyle: vectorLayer.getStyle(), // 原始样式闭包：镜像端切标注时复用
             fileInfo: fileInfo || { fileName: name + '.kml', format: 'kml' },
             editable: false
         });
@@ -2710,7 +3113,7 @@ function loadLocalKML(kmlText, name, fileInfo) {
  * @param {string} gmlText - GML 文本内容
  * @param {string} name - 图层名称
  */
-function loadLocalGML(gmlText, name) {
+function loadLocalGML(gmlText, name, fileInfo) {
     try {
         // 使用 OpenLayers GML 解析器
         const gmlFormat = new ol.format.GML({
@@ -2723,6 +3126,8 @@ function loadLocalGML(gmlText, name) {
             dataProjection: 'EPSG:4326',
             featureProjection: 'EPSG:3857'
         });
+        // 优先使用数据自带标签字段，未命中再回退 name
+        const labelField = detectLabelField(features) || 'name';
         
         // 为每个要素设置默认属性
         features.forEach(function(feature) {
@@ -2737,6 +3142,7 @@ function loadLocalGML(gmlText, name) {
             source: new ol.source.Vector({ features }),
             style: function(feature) {
                 const geometryType = feature.getGeometry().getType();
+                const textStyle = localLabelText(feature, labelField, geometryType);
                 
                 if (geometryType === 'Point') {
                     return new ol.style.Style({
@@ -2745,19 +3151,15 @@ function loadLocalGML(gmlText, name) {
                             fill: new ol.style.Fill({ color: 'rgba(255, 0, 0, 0.8)' }),
                             stroke: new ol.style.Stroke({ color: '#fff', width: 2 })
                         }),
-                        text: new ol.style.Text({
-                            text: feature.get('name') || '',
-                            offsetY: -15,
-                            fill: new ol.style.Fill({ color: '#333' }),
-                            stroke: new ol.style.Stroke({ color: '#fff', width: 2 })
-                        })
+                        text: textStyle
                     });
                 } else if (geometryType === 'LineString' || geometryType === 'MultiLineString') {
                     return new ol.style.Style({
                         stroke: new ol.style.Stroke({
                             color: 'rgba(54, 162, 235, 0.9)',
                             width: 3
-                        })
+                        }),
+                        text: textStyle
                     });
                 } else if (geometryType === 'Polygon' || geometryType === 'MultiPolygon') {
                     return new ol.style.Style({
@@ -2767,7 +3169,8 @@ function loadLocalGML(gmlText, name) {
                         stroke: new ol.style.Stroke({
                             color: 'rgba(75, 192, 192, 0.9)',
                             width: 2
-                        })
+                        }),
+                        text: textStyle
                     });
                 }
                 
@@ -2775,11 +3178,14 @@ function loadLocalGML(gmlText, name) {
             },
             visible: true,
             properties: {
-                labelField: 'name',
+                labelField: labelField,
                 linkField: ''
             },
             name: name
         });
+        
+        // 写入标签字段：点击/悬浮弹窗与标注渲染都依赖它
+        bindLocalLayerLabel(features, vectorLayer, labelField);
         
         // 添加到地图
         map.addLayer(vectorLayer);
@@ -2789,9 +3195,10 @@ function loadLocalGML(gmlText, name) {
             layer: vectorLayer,
             name: name,
             visible: true,
-            style: {},
-            labelField: 'name',
-            fileInfo: fileInfo || { fileName: name + '.kmz', format: 'kml' },
+            style: labelField ? { labelField: labelField, labelVisible: true } : {},
+            labelField: labelField,
+            __baseStyle: vectorLayer.getStyle(), // 原始样式闭包：镜像端切标注时复用
+            fileInfo: fileInfo || { fileName: name + '.gml', format: 'gml' },
             editable: false
         });
         
@@ -4957,6 +5364,7 @@ function openLayerInfoEditor(item, index) {
         
         // 刷新图层控制面板
         createLayerControl();
+        if (window.MapRemoteLayerChanged) window.MapRemoteLayerChanged();
         
         console.log(`图层 ${item.name} 设置已更新:`, {
             labelField: selectedLabelField,
@@ -5435,6 +5843,7 @@ function openLayerStyleEditor(item, index) {
         
         // 应用新样式到图层
         applyLayerStyle(item.layer, newStyle, layerGeometryType);
+        if (window.MapRemoteLayerChanged) window.MapRemoteLayerChanged();
         
         // 关闭模态框
         document.body.removeChild(modal);
@@ -8630,6 +9039,11 @@ function initCitySearch() {
             if (worldCupFeature) return;
         }
         
+        // 本地云 MVT 由 XLC 显示完整属性表；未命中时继续原有点击逻辑
+        if (window.XLC && typeof window.XLC.handleClick === 'function' && window.XLC.handleClick(evt)) {
+            return;
+        }
+
         const feature = map.forEachFeatureAtPixel(evt.pixel, f => f, {
             layerFilter: (layer) => layer !== footprintGenLayer
         });

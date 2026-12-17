@@ -89,12 +89,26 @@
   .status.err { color: #ffc0ba; border-color: rgba(255, 107, 94, .35); }
   .status.err .led { background: var(--err); box-shadow: 0 0 8px var(--err); }
 
-  /* 左右武器区（横屏双拇指：左机炮 / 中干扰弹条 / 右导弹，V2.6.0） */
+  /* 左右武器区（横屏双拇指：左摇杆 / 右武器按钮组，V2.8.0） */
   main {
     flex: 1; min-height: 0;
-    display: flex; flex-direction: row; gap: 10px;
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 12px;
     padding-top: 10px;
   }
+
+  /* V2.8.3 非触屏模式（体感/键盘）：恢复旧版三区武器面板（左机炮 / 中干扰弹条 / 右导弹） */
+  .weapon-title { display: none; }
+  main > .zone, main > .flare-bar { display: none; }
+  body.ctl-nostick main {
+    display: flex; flex-direction: row; gap: 10px;
+  }
+  body.ctl-nostick .stick-zone { display: none; }
+  body.ctl-nostick .weapon-zone { display: none; }
+  body.ctl-nostick main > .zone,
+  body.ctl-nostick main > .flare-bar { display: flex; }
+
+  /* ============ 旧版体感武器区（V2.6.0 视觉，V2.8.3 恢复） ============ */
   .zone {
     position: relative; flex: 1;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -126,7 +140,6 @@
     border-color: rgba(255, 155, 61, .6);
     box-shadow: 0 0 30px rgba(255, 155, 61, .3), inset 0 0 40px rgba(255, 155, 61, .16);
   }
-
   .zone-top {
     position: absolute; top: 10px; left: 16px; right: 16px;
     display: flex; align-items: baseline; justify-content: space-between;
@@ -138,7 +151,6 @@
   .zone.cannon .zone-name { color: #cff7ff; }
   .zone.missile .zone-name { color: #ffe0bf; }
   .zone-note { font-size: 10.5px; color: var(--muted); letter-spacing: .04em; }
-
   .cannon-ring {
     position: relative;
     width: clamp(88px, 34vmin, 150px); height: clamp(88px, 34vmin, 150px);
@@ -165,7 +177,6 @@
     font-size: 11px; font-weight: 600; letter-spacing: .1em;
     background: rgba(5, 14, 22, .8); padding: 0 6px;
   }
-
   .missile-ring {
     --p: 0;
     position: relative;
@@ -195,7 +206,6 @@
     transform: translateX(-50%);
     font-size: 10px; color: var(--muted); letter-spacing: .08em;
   }
-
   .ammo-dots {
     display: flex; gap: 5px; flex-wrap: wrap; justify-content: center;
     max-width: 88%;
@@ -207,14 +217,11 @@
     transition: opacity .18s, background .18s;
   }
   .ammo-dot.empty { background: rgba(255, 255, 255, .07); box-shadow: none; opacity: .5; }
-
   .zone-foot {
     position: absolute; bottom: 10px; left: 16px; right: 16px;
     text-align: center;
     font-size: 11px; color: var(--muted); letter-spacing: .04em;
   }
-
-  /* 干扰弹条（两武器区之间的竖条） */
   .flare-bar {
     flex: none; width: 62px;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
@@ -244,6 +251,201 @@
   }
   .flare-bar.disabled { opacity: .45; }
   .flare-bar.empty .flare-note { color: var(--err); }
+
+  /* 控制面板布局切换（V2.8.2） */
+  .sheet-layout {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; margin-top: 10px; padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid rgba(90, 200, 255, .18);
+    background: rgba(8, 20, 30, .62);
+    font-size: 13px; color: #9fd8ff;
+  }
+  .layout-chip {
+    font-family: inherit; font-size: 13px;
+    padding: 6px 14px; border-radius: 999px;
+    border: 1px solid rgba(53, 224, 255, .45);
+    background: rgba(10, 30, 46, .9);
+    color: #eaffff;
+  }
+  .layout-chip:active { background: rgba(53, 224, 255, .22); }
+
+  /* ============ 左区：飞行摇杆 ============ */
+  .stick-zone {
+    position: relative;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    border-radius: 18px;
+    border: 1px solid rgba(90, 200, 255, .2);
+    background: linear-gradient(170deg, rgba(12, 32, 50, .9), rgba(6, 15, 24, .94));
+    overflow: hidden;
+    touch-action: none;
+    transition: opacity .2s;
+  }
+  .stick-zone::before {
+    content: '';
+    position: absolute; inset: 0;
+    background: radial-gradient(circle at 50% 50%, rgba(53, 224, 255, .12), transparent 60%);
+    pointer-events: none;
+  }
+  .stick-zone.disabled { opacity: .45; }
+
+  .stick-title {
+    position: absolute; top: 10px; left: 14px; right: 14px;
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 8px;
+  }
+  .stick-name {
+    font-size: clamp(14px, 2.2vh, 18px); font-weight: 800; letter-spacing: .14em; color: #cff7ff;
+  }
+  .stick-hint { font-size: 10.5px; color: var(--muted); letter-spacing: .04em; }
+
+  .stick-base {
+    position: relative; z-index: 2;
+    width: clamp(120px, 36vmin, 180px); height: clamp(120px, 36vmin, 180px);
+    border-radius: 50%;
+    border: 2px solid rgba(53, 224, 255, .45);
+    background:
+      radial-gradient(circle, rgba(12, 40, 60, .9) 0%, rgba(4, 14, 24, .96) 70%);
+    box-shadow: 0 0 26px rgba(53, 224, 255, .15), inset 0 0 40px rgba(0, 0, 0, .5);
+    transition: box-shadow .15s, border-color .15s;
+  }
+  .stick-base.active {
+    border-color: rgba(53, 224, 255, .9);
+    box-shadow: 0 0 40px rgba(53, 224, 255, .35), inset 0 0 40px rgba(53, 224, 255, .1);
+  }
+  .stick-cross i {
+    position: absolute; background: rgba(53, 224, 255, .28);
+  }
+  .stick-cross .v { left: 50%; top: 12%; bottom: 12%; width: 1px; }
+  .stick-cross .h { top: 50%; left: 12%; right: 12%; height: 1px; }
+
+  .stick-knob {
+    position: absolute; top: 50%; left: 50%;
+    width: clamp(46px, 14vmin, 70px); height: clamp(46px, 14vmin, 70px);
+    margin-left: calc(clamp(46px, 14vmin, 70px) / -2);
+    margin-top: calc(clamp(46px, 14vmin, 70px) / -2);
+    border-radius: 50%;
+    border: 2px solid rgba(53, 224, 255, .7);
+    background:
+      radial-gradient(circle at 35% 30%, rgba(255, 255, 255, .4), rgba(53, 224, 255, .35) 40%, rgba(10, 80, 120, .9) 100%);
+    box-shadow: 0 0 20px rgba(53, 224, 255, .5), inset 0 -4px 8px rgba(0, 0, 0, .3);
+    transition: transform .06s linear;
+    pointer-events: none;
+  }
+
+  .stick-labels {
+    position: absolute; inset: 0;
+    pointer-events: none;
+  }
+  .stick-labels span {
+    position: absolute;
+    font-size: 10px; color: rgba(53, 224, 255, .55); letter-spacing: .04em;
+  }
+  .lbl-up    { top: 34px;   left: 50%; transform: translateX(-50%); }
+  .lbl-down  { bottom: 34px; left: 50%; transform: translateX(-50%); }
+  .lbl-left  { left: 14px;  top: 50%; transform: translateY(-50%); }
+  .lbl-right { right: 14px; top: 50%; transform: translateY(-50%); }
+
+  /* ============ 右区：武器按钮组 ============ */
+  .weapon-zone {
+    position: relative;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    grid-template-columns: 1fr;
+    gap: 10px;
+    padding: 12px;
+    border-radius: 18px;
+    border: 1px solid rgba(255, 155, 61, .2);
+    background: linear-gradient(170deg, rgba(40, 22, 8, .85), rgba(14, 10, 4, .9));
+    touch-action: none;
+  }
+
+  .weapon-top, .weapon-bottom {
+    display: grid; gap: 8px;
+  }
+  .weapon-top    { grid-template-columns: 1fr 1fr; }
+  .weapon-bottom { grid-template-columns: 1fr 1fr; }
+
+  .wbtn {
+    font-family: inherit;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, .12);
+    background: linear-gradient(170deg, rgba(12, 32, 50, .9), rgba(6, 15, 24, .94));
+    color: var(--text);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2px;
+    cursor: pointer;
+    transition: transform .08s ease, box-shadow .12s, border-color .18s, opacity .2s;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .wbtn b { font-size: 13px; font-weight: 800; letter-spacing: .08em; }
+  .wbtn i { font-size: 10px; font-style: normal; color: var(--muted); }
+  .wbtn:active { transform: scale(.96); }
+  .wbtn.disabled { opacity: .45; pointer-events: none; }
+  .wbtn.pressed { transform: scale(.96); }
+  .wbtn.cooling { opacity: .55; border-color: rgba(255, 211, 92, .35); }
+  .wbtn.empty { opacity: .4; }
+
+  .wbtn.missile {
+    border-color: rgba(255, 155, 61, .4);
+    background: linear-gradient(170deg, rgba(60, 30, 8, .85), rgba(20, 12, 4, .94));
+  }
+  .wbtn.missile b { color: #ffe0bf; }
+  .wbtn.missile.pressed {
+    border-color: rgba(255, 155, 61, .85);
+    box-shadow: 0 0 24px rgba(255, 155, 61, .35);
+  }
+
+  .wbtn.flare {
+    border-color: rgba(255, 190, 90, .4);
+    background: linear-gradient(170deg, rgba(50, 36, 8, .85), rgba(18, 12, 4, .94));
+  }
+  .wbtn.flare b { color: #ffd9a8; }
+  .wbtn.flare.pressed {
+    border-color: rgba(255, 190, 90, .85);
+    box-shadow: 0 0 24px rgba(255, 190, 90, .35);
+  }
+
+  .wbtn.evade {
+    border-color: rgba(255, 80, 60, .5);
+    background: linear-gradient(170deg, rgba(50, 10, 8, .85), rgba(18, 4, 4, .94));
+  }
+  .wbtn.evade b { color: #ffb0a8; }
+  .wbtn.evade.pressed {
+    border-color: rgba(255, 80, 60, .9);
+    box-shadow: 0 0 28px rgba(255, 80, 60, .45);
+  }
+
+  .wbtn.cannon-big {
+    border-radius: 16px;
+    border: 2px solid rgba(53, 224, 255, .6);
+    background:
+      radial-gradient(circle at 50% 40%, rgba(53, 224, 255, .22), transparent 55%),
+      linear-gradient(170deg, rgba(10, 30, 46, .96), rgba(4, 12, 20, .98));
+    box-shadow: 0 0 26px rgba(53, 224, 255, .18), inset 0 0 26px rgba(53, 224, 255, .08);
+    padding: 22px 14px;
+  }
+  .wbtn.cannon-big b {
+    font-size: clamp(18px, 3.6vh, 26px);
+    color: #eaffff;
+    letter-spacing: .18em;
+  }
+  .wbtn.cannon-big i { font-size: 11px; color: var(--cyan); }
+  .wbtn.cannon-big.pressed {
+    transform: scale(.98);
+    border-color: rgba(53, 224, 255, 1);
+    box-shadow: 0 0 44px rgba(53, 224, 255, .5), inset 0 0 44px rgba(53, 224, 255, .2);
+  }
+
+  @media (max-width: 760px) {
+    main { gap: 8px; padding-top: 8px; }
+    .stick-labels span { display: none; }
+    .wbtn b { font-size: 12px; }
+    .wbtn i { display: none; }
+    .stick-title .stick-hint { display: none; }
+    .stick-name { font-size: 13px; }
+  }
 
   /* 竖屏时的横屏提示（不阻断操作） */
   .rotate-hint {

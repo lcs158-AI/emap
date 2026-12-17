@@ -6,14 +6,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes">
     <script>
         window.XIAOLIU_EMBED = new URLSearchParams(window.location.search).get('embed') === '1';
+        window.MAP_MIRROR_MODE = new URLSearchParams(window.location.search).get('mirror') === '1';
         window.XiaoLiuMapReady = false;
         if (window.XIAOLIU_EMBED) document.documentElement.classList.add('xiaoliu-embed');
+        if (window.MAP_MIRROR_MODE) document.documentElement.classList.add('mirror-mode');
     </script>
-    <title>跬步地图3.03</title>
+    <title>跬步地图3.14</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@v7.5.2/ol.css">
     <script src="/js/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-    <link rel="stylesheet" href="css/map.css">
+    <link rel="stylesheet" href="css/map.css?v=20261128a">
 </head>
 
 <body>
@@ -31,12 +33,20 @@
                 <button id="logoutBtn" class="dropdown-btn" data-title="退出登录" style="display:none;">🚪 退出</button>
             </div>
         </div>
-        <button id="switchBaseMapBtn" class="action-btn" data-title="切换底图">🗺️</button>
+        <div class="dropdown">
+            <button id="switchBaseMapBtn" class="action-btn" data-title="切换底图">🗺️</button>
+            <div id="baseMapDropdown" class="dropdown-menu" style="display: none;">
+                <button class="dropdown-btn" data-base-mode="vector" data-title="天地图">🗺️ 天地图</button>
+                <button class="dropdown-btn" data-base-mode="imagery" data-title="遥感影像">🛰️ 遥感</button>
+                <button class="dropdown-btn" data-base-mode="street" data-title="路网底图">🛣️ 路网</button>
+            </div>
+        </div>
         <div class="dropdown">
             <button id="measureMainBtn" class="action-btn" data-title="测量工具">📐</button>
             <div id="measureDropdown" class="dropdown-menu" style="display: none;">
                 <button id="measureLengthBtn" class="dropdown-btn" data-title="测量长度">📏 测量长度</button>
                 <button id="measureAreaBtn" class="dropdown-btn" data-title="测量面积">🔲 测量面积</button>
+                <button id="measureClearBtn" class="dropdown-btn" data-title="清除测量">✖ 清除测量</button>
                 <button id="footprintGenBtn" class="dropdown-btn" data-title="视域生成">🎯 视域生成</button>
                 <button id="clearFootprintBtn" class="dropdown-btn" data-title="清除视域">🧹 清除视域</button>
             </div>
@@ -56,6 +66,7 @@
             <button id="layerMainBtn" class="action-btn" data-title="图层工具">🗂️</button>
             <div id="layerDropdown" class="dropdown-menu" style="display: none;">
                 <button id="loadGeoJsonBtn" class="dropdown-btn" data-title="打开本地图层">📂 打开本地图层</button>
+                <button id="loadXlcBtn" class="dropdown-btn" data-title="加载本地瓦片">☁️ 加载本地瓦片</button>
                 <button id="toggleLayerPanelBtn" class="dropdown-btn" data-title="图层管理">📋 图层管理</button>
             </div>
         </div>
@@ -67,10 +78,83 @@
             </div>
         </div>
     </div>
+    <!-- 手机遥控入口：位于左侧缩放按钮下方，手机端隐藏 -->
+    <div class="remote-dock">
+        <div class="dropdown">
+            <button id="remoteMainBtn" class="action-btn" data-title="手机遥控">📱</button>
+            <div id="remoteDropdown" class="dropdown-menu" style="display: none;">
+                <button id="remoteQrBtn" class="dropdown-btn" data-title="手机扫码遥控">📱 手机扫码遥控</button>
+            </div>
+        </div>
+    </div>
+    <div id="mapRemotePanel" class="map-remote-panel" style="display: none;">
+        <div class="map-remote-head">
+            <strong>手机遥控跬步地图</strong>
+            <button id="mapRemoteClose" class="map-remote-close" type="button" title="关闭">×</button>
+        </div>
+        <div id="mapRemoteStatus" class="map-remote-status is-offline">未连接中继</div>
+        <div id="mapRemoteControllers" class="map-remote-controllers"></div>
+        <div class="map-remote-pair">
+            <span class="map-remote-pair-label">接入链接</span>
+            <span class="map-remote-pair-hint">扫码即申请；电脑未登录时登录手机可申请完整镜像</span>
+            <button id="mapRemoteRefreshQr" class="map-remote-pair-refresh" type="button" title="刷新接入链接（旧链接立即失效）">刷新链接</button>
+        </div>
+        <div class="map-remote-qr-wrap">
+            <img id="mapRemoteQr" alt="手机遥控二维码">
+            <div id="mapRemoteQrEmpty" class="map-remote-qr-empty">正在获取二维码…</div>
+        </div>
+        <div id="mapRemoteUrl" class="map-remote-url"></div>
+        <div class="map-remote-actions">
+            <button id="mapRemoteCopy" class="map-remote-btn" type="button">复制链接</button>
+            <button id="mapRemoteRetry" class="map-remote-btn" type="button">重试</button>
+            <button id="mapRemoteKick" class="map-remote-btn is-danger" type="button" disabled>断开全部</button>
+        </div>
+        <div id="mapRemoteTip" class="map-remote-tip">同账号登录手机免审批使用完整镜像（仅一台）；电脑端未登录时，登录手机经「允许」可使用完整镜像；其他情况仅激光笔，可多台、需逐台审批，颜色各不相同。</div>
+    </div>
+    <!-- 地图镜像模式（手机端 ?mirror=1）：登录页 + 状态条 + 触摸操作条 -->
+    <div id="mirrorLogin" class="mirror-login" style="display: none;">
+        <form id="mirrorLoginForm" class="mirror-login-card" autocomplete="on">
+            <h3>登录后使用地图镜像</h3>
+            <p id="mirrorLoginHint" class="mirror-login-hint">电脑端未登录时，登录后申请、经电脑端「允许」即可使用完整镜像；电脑端已登录时同账号免审批，异账号仅激光笔</p>
+            <input id="mirrorLoginUser" type="text" name="username" autocomplete="username" placeholder="用户名">
+            <input id="mirrorLoginPass" type="password" name="password" autocomplete="current-password" placeholder="密码">
+            <div id="mirrorLoginMsg" class="mirror-login-msg"></div>
+            <button type="submit" class="mirror-login-submit">登录</button>
+            <button id="mirrorGuestBtn" type="button" class="mirror-login-guest">不登录，仅激光笔</button>
+            <p class="mirror-login-guest-hint">不登录只可使用激光笔：只读跟随电脑端视图，图层与弹窗同步不可用</p>
+        </form>
+    </div>
+    <div id="mirrorTopBar" class="mirror-bar">
+        <span id="mirrorStatus" class="mirror-status">正在连接…</span>
+        <span id="mirrorAccount" class="mirror-hint">未登录</span>
+    </div>
+    <div id="mirrorLaserBar" class="mirror-laser-bar">
+        <span class="mirror-laser-label">激光笔</span>
+        <button type="button" class="mirror-laser-mode active" data-laser-mode="point">点</button>
+        <button type="button" class="mirror-laser-mode" data-laser-mode="line">划线</button>
+        <button type="button" class="mirror-laser-mode" data-laser-mode="circle">划圈</button>
+        <button type="button" id="mirrorLaserClear" class="mirror-laser-clear">清除</button>
+    </div>
+    <button id="mirrorLaserOnlyToggle" class="mirror-laser-only-toggle" type="button">🔦 激光</button>
+    <div id="mirrorToolbar" class="mirror-toolbar">
+        <button id="mirrorLayersBtn" class="mirror-tool-btn" type="button">🗂️ 图层</button>
+        <button id="mirrorSearchBtn" class="mirror-tool-btn" type="button">🔎 搜索</button>
+        <button id="mirrorLocateBtn" class="mirror-tool-btn" type="button">📍 定位</button>
+        <button id="mirrorBaseBtn" class="mirror-tool-btn" type="button">🗺️ 底图</button>
+        <button id="mirrorOpenFileBtn" class="mirror-tool-btn" type="button">📂 发文件</button>
+        <button id="mirrorLaserBtn" class="mirror-tool-btn" type="button">🔦 激光</button>
+        <button id="mirrorLengthBtn" class="mirror-tool-btn" type="button">📏 测长</button>
+        <button id="mirrorAreaBtn" class="mirror-tool-btn" type="button">🔲 测面</button>
+        <button id="mirrorUndoBtn" class="mirror-tool-btn" type="button">↩︎ 撤销点</button>
+        <button id="mirrorFinishBtn" class="mirror-tool-btn is-primary" type="button">✅ 完成</button>
+        <button id="mirrorStopBtn" class="mirror-tool-btn" type="button">✖ 清除</button>
+    </div>
+    <input type="file" id="mirrorFileInput" accept=".geojson,.json,.kml,.gml" style="display: none;" />
     <style>
         /* 嵌入小刘：仅保留 切换底图/测量/绘制 三个功能（图层管理已融合进小刘面板），其余入口隐藏 */
         .xiaoliu-embed #citySearchWrapper,
         .xiaoliu-embed .toolbar > .dropdown:has(#myBtn),
+        .xiaoliu-embed .remote-dock,
         .xiaoliu-embed .toolbar > .dropdown:has(#weatherMainBtn),
         .xiaoliu-embed .toolbar > .dropdown:has(#thematicMapBtn),
         .xiaoliu-embed .toolbar > .dropdown:has(#layerMainBtn),
@@ -490,15 +574,24 @@
     <script src="js/utils.js"></script>
     
     <!-- 地图核心 - 必须在依赖地图的脚本之前加载 -->
-    <script src="js/map.js?v=20261023d"></script>
+    <script src="js/map.js?v=20261216b"></script>
     <!-- 小刘 Agent 地图桥 -->
     <script src="js/xiaoliu_bridge.js"></script>
+    <!-- 手机遥控（socket.io + 宿主编排） -->
+    <script src="games/lib/socket.io.min.js"></script>
+    <script src="js/map_remote.js?v=20261216a"></script>
+    <!-- 手机镜像模式（?mirror=1 才启用） -->
+    <script src="js/map_mirror.js?v=20261216c"></script>
     <!-- 地名搜索模块（天地图 POI） -->
-    <script src="js/tianditu_search.js?v=20261023"></script>
+    <script src="js/tianditu_search.js?v=20261120"></script>
     <!-- 共享属性表单模块 - Schema 设计器 + 属性面板 -->
     <script src="js/feature_form.js?v=20261023"></script>
     <!-- 本地图层编辑功能 -->
     <script src="js/layer_editor.js?v=20261115d"></script>
+    <!-- 小刘本地云：栅格 XYZ 与矢量 MVT 瓦片 -->
+    <script src="js/xiaoliucloud.js?v=20261209"></script>
+    <!-- 瓦片服务目录：本地/局域网/公网服务统一从 localtileserver.json 加载 -->
+    <script src="js/localtileserver.js?v=20261209c"></script>
     
     <script src="js/config.js"></script>
     <script src="js/user.js"></script>

@@ -382,3 +382,836 @@ img, video, canvas {
     color: white;
     box-shadow: 0 0 0 2px rgba(51, 102, 255, 0.3);
 }
+
+/* ==================== 手机遥控入口（左侧缩放按钮下方） ==================== */
+.remote-dock {
+    position: absolute;
+    top: 74px;
+    left: 10px;
+    z-index: 1000;
+}
+
+.remote-dock .dropdown-menu {
+    left: 0;
+    right: auto;
+}
+
+/* 手机/平板（主指针为触摸）直接用地图本身，隐藏遥控入口 */
+@media (hover: none) and (pointer: coarse) {
+    .remote-dock {
+        display: none !important;
+    }
+}
+
+/* ==================== 手机遥控面板 ==================== */
+.map-remote-panel {
+    position: absolute;
+    top: 126px;
+    left: 10px;
+    right: auto;
+    z-index: 1200;
+    width: 270px;
+    padding: 14px;
+    border-radius: 12px;
+    background: #ffffff;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+    border: 1px solid #e5e7eb;
+    box-sizing: border-box;
+    /* 视口较矮时面板可滚动，避免底部信息被遮挡 */
+    max-height: calc(100vh - 140px);
+    overflow-y: auto;
+}
+
+.map-remote-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 15px;
+    color: #1f2937;
+    margin-bottom: 8px;
+}
+
+.map-remote-close {
+    border: none;
+    background: transparent;
+    font-size: 20px;
+    line-height: 1;
+    color: #6b7280;
+    cursor: pointer;
+    padding: 0 2px;
+}
+
+.map-remote-close:hover {
+    color: #111827;
+}
+
+.map-remote-status {
+    font-size: 12px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    margin-bottom: 10px;
+    background: #f3f4f6;
+    color: #4b5563;
+}
+
+.map-remote-status.is-online {
+    background: #ecfdf5;
+    color: #047857;
+}
+
+.map-remote-status.is-waiting {
+    background: #fffbeb;
+    color: #b45309;
+}
+
+.map-remote-status.is-error,
+.map-remote-status.is-offline {
+    background: #fef2f2;
+    color: #b91c1c;
+}
+
+/* 已接入手机列表 */
+.map-remote-controllers {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+
+.map-remote-ctrl-empty {
+    font-size: 12px;
+    color: #9ca3af;
+    padding: 2px 2px 4px;
+}
+
+.map-remote-ctrl-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    background: #f9fafb;
+}
+
+.map-remote-ctrl-dot {
+    flex: 0 0 auto;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    box-shadow: 0 0 6px rgba(0, 0, 0, 0.2);
+}
+
+.map-remote-ctrl-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 11px;
+    color: #374151;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.map-remote-ctrl-role {
+    flex: 0 0 auto;
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: #eef2ff;
+    color: #4338ca;
+}
+
+.map-remote-ctrl-role.is-laser {
+    background: #fff7ed;
+    color: #c2410c;
+}
+
+.map-remote-ctrl-kick {
+    flex: 0 0 auto;
+    padding: 3px 8px;
+    border: 1px solid #fca5a5;
+    border-radius: 6px;
+    background: #fff;
+    color: #b91c1c;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.map-remote-ctrl-kick:active {
+    background: #fef2f2;
+}
+
+.map-remote-qr-wrap {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #f9fafb;
+    border: 1px dashed #d1d5db;
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.map-remote-qr-wrap img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: none;
+}
+
+.map-remote-qr-empty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+    text-align: center;
+    font-size: 12px;
+    color: #6b7280;
+}
+
+.map-remote-url {
+    margin-top: 8px;
+    font-size: 11px;
+    line-height: 1.5;
+    color: #4b5563;
+    word-break: break-all;
+    max-height: 48px;
+    overflow: hidden;
+}
+
+.map-remote-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.map-remote-btn {
+    flex: 1;
+    padding: 7px 0;
+    border-radius: 6px;
+    border: 1px solid #d1d5db;
+    background: #f9fafb;
+    color: #374151;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.map-remote-btn:hover {
+    background: #f3f4f6;
+}
+
+.map-remote-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.map-remote-btn.is-danger {
+    color: #b91c1c;
+    border-color: #fca5a5;
+    background: #fff;
+}
+
+.map-remote-btn.is-danger:hover:not(:disabled) {
+    background: #fef2f2;
+}
+
+.map-remote-tip {
+    margin-top: 10px;
+    font-size: 11px;
+    line-height: 1.6;
+    color: #9ca3af;
+}
+
+.map-remote-pair {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+    padding: 8px 10px;
+    background: #f9fafb;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+}
+
+.map-remote-pair-label {
+    font-size: 12px;
+    color: #6b7280;
+    flex: 0 0 auto;
+}
+
+.map-remote-pair-hint {
+    flex: 1;
+    font-size: 11px;
+    line-height: 1.5;
+    color: #6b7280;
+}
+
+.map-remote-pair-refresh {
+    flex: 0 0 auto;
+    padding: 4px 8px;
+    border: 1px solid #d1d5db;
+    background: #fff;
+    border-radius: 6px;
+    font-size: 11px;
+    color: #374151;
+    cursor: pointer;
+}
+
+.map-remote-pair-refresh:hover {
+    background: #f3f4f6;
+}
+
+@media (max-width: 600px) {
+    .map-remote-panel {
+        top: 126px;
+        left: 10px;
+        right: auto;
+        width: min(86vw, 280px);
+    }
+}
+
+/* ==================== 地图镜像模式（手机端 ?mirror=1） ==================== */
+.mirror-bar,
+.mirror-toolbar,
+.mirror-laser-bar,
+.mirror-login {
+    display: none;
+}
+
+.mirror-mode .mirror-bar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 1300;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: calc(env(safe-area-inset-top, 0px) + 8px) 12px 8px;
+    background: rgba(17, 24, 39, 0.82);
+    color: #e5e7eb;
+    font-size: 12px;
+    box-sizing: border-box;
+    backdrop-filter: blur(6px);
+}
+
+.mirror-mode .mirror-status {
+    font-weight: 600;
+    color: #e5e7eb;
+}
+
+.mirror-mode .mirror-status.is-online {
+    color: #34d399;
+}
+
+.mirror-mode .mirror-status.is-waiting {
+    color: #fbbf24;
+}
+
+.mirror-mode .mirror-status.is-offline,
+.mirror-mode .mirror-status.is-error {
+    color: #f87171;
+}
+
+.mirror-hint {
+    font-size: 11px;
+    color: #9ca3af;
+}
+
+.mirror-mode .mirror-toolbar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1300;
+    display: flex;
+    gap: 6px;
+    padding: 8px 10px calc(env(safe-area-inset-bottom, 0px) + 8px);
+    background: rgba(17, 24, 39, 0.9);
+    box-sizing: border-box;
+    overflow-x: auto;
+    backdrop-filter: blur(6px);
+}
+
+.mirror-tool-btn {
+    flex: 1 0 auto;
+    min-width: 62px;
+    padding: 10px 6px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.08);
+    color: #e5e7eb;
+    font-size: 13px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.mirror-tool-btn:active {
+    background: rgba(255, 255, 255, 0.2);
+}
+
+.mirror-tool-btn.active {
+    background: #1677ff;
+    border-color: #1677ff;
+    color: #fff;
+}
+
+.mirror-tool-btn.is-primary {
+    background: #16a34a;
+    border-color: #16a34a;
+    color: #fff;
+}
+
+/* 未进入测量时，撤销/完成按钮弱化显示 */
+body:not(.mirror-measuring) #mirrorUndoBtn,
+body:not(.mirror-measuring) #mirrorFinishBtn {
+    opacity: 0.45;
+}
+
+/* 镜像模式下隐藏桌面端专用入口 */
+.mirror-mode .toolbar,
+.mirror-mode .remote-dock,
+.mirror-mode .layer-control,
+.mirror-mode #mapRemotePanel,
+.mirror-mode #uploadSidebar,
+.mirror-mode #sidebarOverlay {
+    display: none !important;
+}
+
+/* 镜像模式：测量结果移到顶部状态条下方，避免被底部操作条遮挡 */
+.mirror-mode #measureResult {
+    top: calc(env(safe-area-inset-top, 0px) + 62px);
+    bottom: auto;
+    right: 50%;
+    transform: translateX(50%);
+    min-width: 0;
+    padding: 6px 12px;
+    font-size: 13px;
+}
+
+/* 镜像模式：常规图层管理面板在手机上的布局（行数据来自电脑端广播） */
+.mirror-mode #layerControl.mirror-remote {
+    position: fixed !important;
+    left: 10px !important;
+    right: 10px !important;
+    top: auto !important;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 68px) !important;
+    z-index: 1500 !important;
+    min-width: 0 !important;
+    max-width: 560px;
+    max-height: 52vh;
+    margin: 0 auto;
+    border-radius: 12px;
+}
+
+.mirror-remote .mirror-layer-section {
+    margin: 8px 0 4px;
+    color: #6b7280;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.mirror-remote .mirror-layer-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 0;
+    border-bottom: 1px solid #f3f4f6;
+}
+
+.mirror-remote .mirror-layer-left {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.mirror-remote .mirror-layer-left input {
+    width: 18px;
+    height: 18px;
+    flex: 0 0 auto;
+}
+
+.mirror-remote .mirror-layer-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 14px;
+}
+
+.mirror-remote .mirror-layer-btn {
+    flex: 0 0 auto;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 2px 4px;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    background: #f9fafb;
+    color: #374151;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.mirror-remote .mirror-layer-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.mirror-remote .mirror-layer-btn.is-on {
+    color: #e74c3c;
+    border-color: #fca5a5;
+    background: #fef2f2;
+}
+
+.mirror-layer-empty {
+    padding: 24px 8px;
+    color: #6b7280;
+    text-align: center;
+    font-size: 13px;
+}
+
+/* 镜像模式：地名搜索使用底部弹层 */
+.mirror-mode #tiandituSearchPanel {
+    position: fixed !important;
+    top: auto !important;
+    left: 10px !important;
+    right: 10px !important;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 68px) !important;
+    width: auto !important;
+    max-width: 560px;
+    max-height: 62vh;
+    margin: 0 auto;
+    overflow-y: auto;
+    z-index: 1400 !important;
+    box-sizing: border-box;
+}
+
+.mirror-mode #tiandituSearchResults {
+    max-height: 42vh !important;
+}
+
+/* ==================== 镜像模式：登录页 ==================== */
+.mirror-mode .mirror-login {
+    position: fixed;
+    inset: 0;
+    z-index: 1600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(17, 24, 39, 0.86);
+    backdrop-filter: blur(6px);
+    box-sizing: border-box;
+}
+
+.mirror-login-card {
+    width: 100%;
+    max-width: 340px;
+    padding: 22px 20px;
+    border-radius: 14px;
+    background: #ffffff;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.3);
+    box-sizing: border-box;
+}
+
+.mirror-login-card h3 {
+    margin: 0 0 6px;
+    font-size: 17px;
+    color: #1f2937;
+}
+
+.mirror-login-hint {
+    margin: 0 0 14px;
+    font-size: 12px;
+    color: #6b7280;
+}
+
+.mirror-login-card input {
+    display: block;
+    width: 100%;
+    margin-bottom: 10px;
+    padding: 10px 12px;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    font-size: 15px;
+    box-sizing: border-box;
+}
+
+.mirror-login-card input:focus {
+    outline: none;
+    border-color: #1677ff;
+    box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.18);
+}
+
+.mirror-login-msg {
+    min-height: 18px;
+    margin-bottom: 8px;
+    font-size: 12px;
+    color: #b91c1c;
+}
+
+.mirror-login-submit {
+    width: 100%;
+    padding: 11px 0;
+    border: none;
+    border-radius: 8px;
+    background: #1677ff;
+    color: #fff;
+    font-size: 15px;
+    cursor: pointer;
+}
+
+.mirror-login-submit:disabled {
+    opacity: 0.6;
+}
+
+.mirror-login-guest {
+    width: 100%;
+    margin-top: 10px;
+    padding: 10px 0;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    background: #fff;
+    color: #374151;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.mirror-login-guest:active {
+    background: #f3f4f6;
+}
+
+.mirror-login-guest-hint {
+    margin: 8px 0 0;
+    font-size: 11px;
+    line-height: 1.5;
+    color: #9ca3af;
+    text-align: center;
+}
+
+/* 访客（不登录）模式：隐藏依赖账号数据的图层入口 */
+.mirror-mode.mirror-guest #mirrorLayersBtn {
+    display: none;
+}
+
+/* ==================== 镜像模式：激光笔 ==================== */
+/* 激光模式接管触摸手势，避免浏览器把拖动当成页面滚动而中断 pointermove */
+.laser-on,
+.laser-on .ol-viewport,
+.laser-on #map {
+    touch-action: none !important;
+}
+
+.mirror-mode .mirror-laser-bar {
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 70px);
+    z-index: 1400;
+    display: none;
+    align-items: center;
+    gap: 6px;
+    max-width: 560px;
+    margin: 0 auto;
+    padding: 8px 10px;
+    border-radius: 12px;
+    background: rgba(17, 24, 39, 0.92);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+    box-sizing: border-box;
+}
+
+body.laser-on .mirror-laser-bar {
+    display: flex;
+}
+
+.mirror-laser-label {
+    flex: 0 0 auto;
+    color: var(--my-laser-color, #fca5a5);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.mirror-laser-mode,
+.mirror-laser-clear {
+    flex: 1 0 auto;
+    min-width: 52px;
+    padding: 8px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.08);
+    color: #e5e7eb;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.mirror-laser-mode.active {
+    background: var(--my-laser-color, #ff2d55);
+    border-color: var(--my-laser-color, #ff2d55);
+    color: #fff;
+}
+
+/* 仅激光角色：隐藏完整工具栏，只保留激光按钮 */
+.mirror-mode.mirror-laser-only .mirror-toolbar {
+    display: none !important;
+}
+
+.mirror-laser-only-toggle {
+    position: fixed;
+    right: 14px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
+    z-index: 1450;
+    display: none;
+    align-items: center;
+    gap: 4px;
+    padding: 12px 18px;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 999px;
+    background: rgba(17, 24, 39, 0.9);
+    color: #e5e7eb;
+    font-size: 14px;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3);
+    cursor: pointer;
+}
+
+.mirror-laser-only-toggle.active {
+    background: var(--my-laser-color, #ff2d55);
+    border-color: var(--my-laser-color, #ff2d55);
+    color: #fff;
+}
+
+.mirror-laser-clear {
+    flex: 0 0 auto;
+    min-width: 0;
+    color: #fca5a5;
+}
+
+/* ==================== 激光笔落点（电脑端与手机镜像共用） ==================== */
+.map-laser-dot {
+    position: fixed;
+    width: 30px;
+    height: 30px;
+    margin: -15px 0 0 -15px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.95);
+    background: radial-gradient(circle, #ffffff 0%, #ff2d55 38%, rgba(255, 45, 85, 0.45) 62%, rgba(255, 45, 85, 0) 78%);
+    box-shadow: 0 0 22px 8px rgba(255, 45, 85, 0.75), 0 0 6px 2px rgba(255, 255, 255, 0.85);
+    pointer-events: none;
+    z-index: 1500;
+    animation: mapLaserPulse 0.85s ease-in-out infinite;
+}
+
+@keyframes mapLaserPulse {
+    0% {
+        transform: scale(0.85);
+        opacity: 1;
+    }
+    50% {
+        transform: scale(1.18);
+        opacity: 0.85;
+    }
+    100% {
+        transform: scale(0.85);
+        opacity: 1;
+    }
+}
+
+/* 手机推送图层文件后，电脑端右下角提示 */
+.map-remote-toast {
+    position: fixed;
+    right: 20px;
+    bottom: 24px;
+    z-index: 5100;
+    max-width: 320px;
+    padding: 11px 16px;
+    border-radius: 10px;
+    background: rgba(15, 23, 42, 0.92);
+    color: #ffffff;
+    font-size: 13px;
+    line-height: 1.5;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.32);
+    animation: mapRemoteToastIn 0.18s ease-out;
+}
+@keyframes mapRemoteToastIn {
+    from { transform: translateY(8px); opacity: 0; }
+    to   { transform: translateY(0);   opacity: 1; }
+}
+/* ---------------- 手机遥控 · 电脑端接入审批弹窗 ---------------- */
+.remote-approve-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 5000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(11, 31, 51, 0.78);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    box-sizing: border-box;
+}
+.remote-approve-card {
+    width: 100%;
+    max-width: 360px;
+    padding: 20px;
+    border-radius: 14px;
+    background: #ffffff;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.24);
+    box-sizing: border-box;
+    animation: remoteApprovePop 0.18s ease-out;
+}
+@keyframes remoteApprovePop {
+    from { transform: scale(0.92); opacity: 0; }
+    to   { transform: scale(1);    opacity: 1; }
+}
+.remote-approve-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: #0b1f33;
+    margin-bottom: 12px;
+}
+.remote-approve-desc {
+    font-size: 13px;
+    color: #334155;
+    line-height: 1.8;
+    margin-bottom: 18px;
+}
+.remote-approve-desc strong { color: #0b1f33; }
+.remote-approve-note {
+    margin-top: 10px;
+    font-size: 12px;
+    color: #6b7280;
+    line-height: 1.6;
+}
+.remote-approve-actions {
+    display: flex;
+    gap: 10px;
+}
+.remote-approve-btn {
+    flex: 1;
+    min-height: 40px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+.remote-approve-btn.deny {
+    background: #f1f5f9;
+    color: #475569;
+}
+.remote-approve-btn.deny:hover { background: #e2e8f0; }
+.remote-approve-btn.allow {
+    background: #2563eb;
+    color: #ffffff;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
+}
+.remote-approve-btn.allow:hover { background: #1d4ed8; }
+.remote-approve-btn:active { transform: translateY(1px); }
