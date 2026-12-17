@@ -289,7 +289,15 @@ body {
     border-radius: 3px;
 }
 
-.layer-ctrl input[type="range"] {
+.exag-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 6px;
+}
+
+.layer-ctrl input[type="range"],
+.exag-row input[type="range"] {
     flex: 1 1 auto;
     min-width: 0;
     height: 14px;
@@ -300,13 +308,15 @@ body {
     cursor: pointer;
 }
 
-.layer-ctrl input[type="range"]::-webkit-slider-runnable-track {
+.layer-ctrl input[type="range"]::-webkit-slider-runnable-track,
+.exag-row input[type="range"]::-webkit-slider-runnable-track {
     height: 3px;
     border-radius: 2px;
     background: rgba(140, 205, 245, 0.28);
 }
 
-.layer-ctrl input[type="range"]::-webkit-slider-thumb {
+.layer-ctrl input[type="range"]::-webkit-slider-thumb,
+.exag-row input[type="range"]::-webkit-slider-thumb {
     -webkit-appearance: none;
     width: 10px;
     height: 10px;
@@ -315,13 +325,15 @@ body {
     background: var(--accent);
 }
 
-.layer-ctrl input[type="range"]::-moz-range-track {
+.layer-ctrl input[type="range"]::-moz-range-track,
+.exag-row input[type="range"]::-moz-range-track {
     height: 3px;
     border-radius: 2px;
     background: rgba(140, 205, 245, 0.28);
 }
 
-.layer-ctrl input[type="range"]::-moz-range-thumb {
+.layer-ctrl input[type="range"]::-moz-range-thumb,
+.exag-row input[type="range"]::-moz-range-thumb {
     width: 10px;
     height: 10px;
     border: none;

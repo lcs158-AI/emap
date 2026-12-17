@@ -12,8 +12,16 @@ const CZML_URL = DATA_BASE + 'shenzhong.czml';
 // 线上只部署 .gz（原始大文件被 .gitignore 排除）；本地开发可回退原始文件
 const SEABED_GZ = DATA_BASE + 'seabed_real.json.gz';
 const SEABED_RAW = DATA_BASE + 'seabed_real.json';
+// 开挖剖切：沿沉管廊道下挖到 -40m 的同一套网格（顶高/拓扑与真实海床一致）
+const TRENCH_GZ = DATA_BASE + 'seabed_trench.json.gz';
+const TRENCH_RAW = DATA_BASE + 'seabed_trench.json';
 const COAST_GZ = encodeURI(DATA_BASE + '内伶仃洋岸线.geojson.gz');
 const COAST_RAW = encodeURI(DATA_BASE + '内伶仃洋岸线.geojson');
+// 陆域 / 海域面数据（带 顶高/底高，按棱体拉伸）
+const LAND_GZ = encodeURI(DATA_BASE + '珠江口陆域.geojson.gz');
+const LAND_RAW = encodeURI(DATA_BASE + '珠江口陆域.geojson');
+const SEA_GZ = encodeURI(DATA_BASE + '伶仃洋海域.geojson.gz');
+const SEA_RAW = encodeURI(DATA_BASE + '伶仃洋海域.geojson');
 
 const dom = {
     viewport: document.getElementById('viewport'),
@@ -63,15 +71,15 @@ scene.add(fill);
 const root = new THREE.Group();
 scene.add(root);
 const terrainGroup = new THREE.Group();
+const landGroup = new THREE.Group();
 const bridgeGroup = new THREE.Group();
 const coastGroup = new THREE.Group();
 const waterGroup = new THREE.Group();
-root.add(terrainGroup, bridgeGroup, coastGroup, waterGroup);
+root.add(terrainGroup, landGroup, bridgeGroup, coastGroup, waterGroup);
 
 const bridgePickMeshes = [];
 const labels = [];
 let waterMesh = null;
-let waterBase = null;
 let terrainMesh = null;
 let terrainBase = null;
 let terrainHeights = null;
@@ -79,6 +87,12 @@ let terrainMinH = 0;
 let terrainMaxH = 0;
 let coastIndex = null;
 let exag = 1;
+// 随高程夸张一起变形的网格（陆域棱体 / 底土 / 水体侧壁等），base 为原始顶点
+const exagMeshes = [];
+// 底土（海床顶面以下的土体）材质：与海床顶面分离，便于独立控色
+let subsoilMaterial = null;
+let landMaterial = null;
+let hIndex = null;
 
 // 岸线裁切与水域侧判定参数（米）
 const COAST_CELL = 250;
@@ -86,15 +100,21 @@ const WATER_VOTE_RADIUS = 150;
 
 // 图层样式：颜色 / 透明度。dirty 为 false 时不覆盖数据自带配色（设施层 CZML 原色）
 const layerStyles = {
-    terrain: { group: terrainGroup, color: '#2f8fa8', opacity: 1, dirty: { color: true, opacity: true } },
+    land: { group: landGroup, color: '#7d8b6a', opacity: 1, dirty: { color: true, opacity: true } },
+    terrain: { group: terrainGroup, color: '#9b7a52', opacity: 1, dirty: { color: true, opacity: true } },
     bridge: { group: bridgeGroup, color: '#c8ccd2', opacity: 1, dirty: { color: false, opacity: false } },
     coast: { group: coastGroup, color: '#e6c86e', opacity: 0.75, dirty: { color: true, opacity: true } },
-    water: { group: waterGroup, color: '#2f8fb8', opacity: 0.32, dirty: { color: true, opacity: true } }
+    water: { group: waterGroup, color: '#2f8fb8', opacity: 0.28, dirty: { color: true, opacity: true } }
 };
 const swatchIds = {
-    terrain: 'swatchTerrain', bridge: 'swatchBridge', coast: 'swatchCoast', water: 'swatchWater'
+    land: 'swatchLand', terrain: 'swatchTerrain', bridge: 'swatchBridge',
+    coast: 'swatchCoast', water: 'swatchWater'
 };
-const datasets = { seabed: null, czml: null, coast: null };
+const datasets = { seabed: null, czml: null, coast: null, land: null, sea: null, trench: null };
+// 海床高程两套（真实 / 开挖剖切），拓扑一致，切换只改 y
+let terrainHReal = null;
+let terrainHTrench = null;
+let terrainUseTrench = true;    // 默认展示开挖剖切，沉管才可见
 let bounds = null;
 let bridgeCenter = new THREE.Vector3();
 
@@ -158,6 +178,22 @@ async function init() {
         } catch (err) {
             console.warn('岸线加载失败，已跳过', err);
         }
+        dom.loadingText.textContent = '读取陆域 / 海域…';
+        try {
+            datasets.land = await fetchData(LAND_GZ, LAND_RAW);
+        } catch (err) {
+            console.warn('陆域加载失败，已跳过', err);
+        }
+        try {
+            datasets.sea = await fetchData(SEA_GZ, SEA_RAW);
+        } catch (err) {
+            console.warn('海域加载失败，已跳过', err);
+        }
+        try {
+            datasets.trench = await fetchData(TRENCH_GZ, TRENCH_RAW);
+        } catch (err) {
+            console.warn('开挖剖切数据未加载（可后续点“导入数据”补充）', err);
+        }
         rebuildAll();
         dom.loading.hidden = true;
         toast('加载完成，可点“导入数据”替换为本地文件');
@@ -187,26 +223,47 @@ function rebuildAll() {
         M_LON = 111320 * Math.cos(LAT0 * Math.PI / 180);
     }
     clearGroup(terrainGroup); clearGroup(bridgeGroup);
-    clearGroup(coastGroup); clearGroup(waterGroup);
+    clearGroup(coastGroup); clearGroup(waterGroup); clearGroup(landGroup);
     labels.forEach(l => l.el.remove());
     labels.length = 0;
     bridgePickMeshes.length = 0;
-    waterMesh = null; waterBase = null;
+    exagMeshes.length = 0;
+    waterMesh = null;
     terrainMesh = null; terrainBase = null;
     terrainHeights = null;
+    terrainHReal = null;
+    terrainHTrench = null;
+    subsoilMaterial = null;
+    landMaterial = null;
+    hIndex = null;
     coastIndex = buildCoastSegIndex(datasets.coast);
 
     let stats = { polygon: 0, polyline: 0, cylinder: 0, total: 0 };
     if (datasets.seabed) {
         buildTerrain(datasets.seabed);
-        buildWater(datasets.seabed.meta && datasets.seabed.meta.bbox);
+        buildHeightIndex();
         computeBounds(datasets.seabed);
     }
-    if (datasets.czml) stats = buildBridge(datasets.czml);
-    if (datasets.coast) buildCoast();
+    // 空间组织：陆域棱体（不透明）→ 海域棱体（水体半透明 / 底土不透明 / 海床嵌在中间）
+    // 各数据集相互独立，单个失败不应中断其余图层
+    let landCount = 0, seaInfo = null;
+    try { landCount = buildLand(datasets.land); } catch (err) { console.warn('陆域构建失败', err); }
+    try { seaInfo = buildSea(datasets.sea); } catch (err) { console.warn('海域构建失败', err); }
+    if (!seaInfo) {
+        try { buildWater(datasets.seabed && datasets.seabed.meta && datasets.seabed.meta.bbox); } catch (err) { console.warn('海面构建失败', err); }
+    }
+    if (datasets.czml) {
+        try { stats = buildBridge(datasets.czml); } catch (err) { console.warn('桥梁构建失败', err); }
+    }
+    if (datasets.coast) {
+        try { buildCoast(); } catch (err) { console.warn('岸线构建失败', err); }
+    }
     applyVerticalExaggeration();
     applyDirtyLayerStyles();
-    fillSummary(datasets.seabed, stats);
+    // 剖切开关与数据状态保持一致：无剖切数据（或顶点数不匹配）时显示为未勾选
+    const trenchBox = document.getElementById('layerTrench');
+    if (trenchBox) trenchBox.checked = !!(terrainHTrench && terrainUseTrench);
+    fillSummary(datasets.seabed, stats, landCount, seaInfo);
     setView('overview');
 }
 
@@ -276,11 +333,48 @@ function buildTerrain(seabed) {
     }));
     terrainGroup.add(mesh);
     terrainMesh = mesh;
+    registerExag(mesh);
     terrainBase = new Float32Array(posArr);
     terrainHeights = new Float32Array(hArr);
     terrainMinH = minH;
     terrainMaxH = maxH;
+    // 备一份真实海床高程；剖切网格与真实海床拓扑一致，仅高程不同
+    terrainHReal = new Float32Array(hArr);
+    terrainHTrench = null;
+    const tp = datasets.trench && datasets.trench.positions;
+    if (Array.isArray(tp) && tp.length === seabed.positions.length) {
+        const th = new Float32Array(hArr);
+        for (let i = 0; i < tp.length; i++) th[i] = tp[i][2];
+        terrainHTrench = th;
+    }
     applyTerrainColor();
+    if (terrainUseTrench && terrainHTrench) setTrench(true);
+}
+
+// 切换海床高程：真实海床 ↔ 开挖剖切（廊道下挖至 -40m，露出沉管）
+function setTrench(on) {
+    if (!terrainMesh || !terrainHReal) return false;
+    if (on && !terrainHTrench) return false;
+    terrainUseTrench = !!on;
+    terrainHeights = terrainUseTrench ? terrainHTrench : terrainHReal;
+    const attr = terrainMesh.geometry.attributes.position;
+    const arr = attr.array;
+    const rec = exagMeshes.find(r => r.mesh === terrainMesh);
+    for (let i = 0; i < terrainHeights.length; i++) {
+        arr[i * 3 + 1] = terrainHeights[i];
+        if (rec) rec.base[i * 3 + 1] = terrainHeights[i];
+    }
+    attr.needsUpdate = true;
+    terrainMinH = Infinity;
+    terrainMaxH = -Infinity;
+    for (let i = 0; i < terrainHeights.length; i++) {
+        const h = terrainHeights[i];
+        if (h < terrainMinH) terrainMinH = h;
+        if (h > terrainMaxH) terrainMaxH = h;
+    }
+    applyTerrainColor();
+    applyVerticalExaggeration();
+    return true;
 }
 
 // 地形渐变：以图层所选颜色为基色，按深度重算 深→基色→浅 三段
@@ -476,17 +570,26 @@ function polyArea2(poly) {
     return Math.abs(s) / 2;
 }
 
+// 登记需要随水下夸张变形的网格（保留原始顶点，重复调用可反复重算）
+function registerExag(mesh, isLine) {
+    if (!mesh || !mesh.geometry) return;
+    exagMeshes.push({ mesh, base: new Float32Array(mesh.geometry.attributes.position.array), line: !!isLine });
+}
+
 // 仅水下地形夸张：y<0 的顶点按 exag 拉伸，水上地形、桥梁、海面保持真实高程
+// 陆域棱体底高、海域底土顶/底、侧壁同样只缩放 y<0 部分，保证各块拼接处不脱开
 function applyVerticalExaggeration() {
-    if (!terrainMesh || !terrainBase) return;
-    const attr = terrainMesh.geometry.attributes.position;
-    const arr = attr.array;
-    for (let i = 1; i < arr.length; i += 3) {
-        const y = terrainBase[i];
-        arr[i] = y < 0 ? y * exag : y;
+    for (const rec of exagMeshes) {
+        const attr = rec.mesh.geometry.attributes.position;
+        const arr = attr.array, base = rec.base;
+        for (let i = 1; i < arr.length; i += 3) {
+            const y = base[i];
+            arr[i] = y < 0 ? y * exag : y;
+        }
+        attr.needsUpdate = true;
+        if (!rec.line) rec.mesh.geometry.computeVertexNormals();
+        rec.mesh.geometry.computeBoundingSphere();
     }
-    attr.needsUpdate = true;
-    terrainMesh.geometry.computeVertexNormals();
 }
 
 function buildBridge(czml) {
@@ -639,14 +742,281 @@ function buildCoast() {
     coastGroup.add(line);
 }
 
+// ---------- 空间组织：陆域棱体 / 海域棱体（水体 + 底土 + 海床） ----------
+
+// 环（可含内洞）→ 拉伸棱体几何：顶面 / 底面 / 内外侧壁
+function prismGeometry(rings, bottom, top) {
+    const contour = [];
+    const holes = [];
+    rings.forEach((ring, ri) => {
+        const pts = [];
+        for (const p of ring) {
+            const v = toScene(p[0], p[1], 0);
+            const last = pts[pts.length - 1];
+            if (!last || Math.abs(last.x - v.x) > 1e-4 || Math.abs(last.y - v.z) > 1e-4) {
+                pts.push(new THREE.Vector2(v.x, v.z));
+            }
+        }
+        if (pts.length > 1) {
+            const a = pts[0], b = pts[pts.length - 1];
+            if (Math.abs(a.x - b.x) < 1e-4 && Math.abs(a.y - b.y) < 1e-4) pts.pop();
+        }
+        if (pts.length < 3) return;
+        if (ri === 0) contour.push(...pts); else holes.push(pts);
+    });
+    if (contour.length < 3) return null;
+    let faces;
+    try {
+        faces = THREE.ShapeUtils.triangulateShape(contour, holes);
+    } catch (err) {
+        return null;
+    }
+    if (!faces.length) return null;
+    // triangulateShape 返回的下标基于「外轮廓 + 各洞」拼接后的扁平顶点表
+    const verts = contour.concat(...holes);
+    const pos = [];
+    const at = (p, y) => pos.push(p.x, y, p.y);
+    for (const f of faces) { at(verts[f[0]], top); at(verts[f[2]], top); at(verts[f[1]], top); }
+    for (const f of faces) { at(verts[f[0]], bottom); at(verts[f[1]], bottom); at(verts[f[2]], bottom); }
+    for (const ring of [contour, ...holes]) {
+        for (let i = 0; i < ring.length; i++) {
+            const a = ring[i], b = ring[(i + 1) % ring.length];
+            at(a, bottom); at(b, bottom); at(b, top);
+            at(a, bottom); at(b, top); at(a, top);
+        }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.computeVertexNormals();
+    geo.computeBoundingSphere();
+    return geo;
+}
+
+// 陆域：按要素 顶高/底高 拉伸为不透明棱体
+function buildLand(land) {
+    if (!land || !Array.isArray(land.features)) return 0;
+    landMaterial = new THREE.MeshStandardMaterial({
+        color: layerStyles.land.color, roughness: 0.95, metalness: 0.0, side: THREE.DoubleSide,
+        transparent: layerStyles.land.opacity < 1, opacity: layerStyles.land.opacity
+    });
+    let count = 0;
+    for (const f of land.features) {
+        if (!f || !f.geometry) continue;
+        const g = f.geometry;
+        const polys = g.type === 'Polygon' ? [g.coordinates] : (g.type === 'MultiPolygon' ? g.coordinates : []);
+        const props = f.properties || {};
+        const top = propNumber(props['顶高']);
+        const bottom = propNumber(props['底高']);
+        if (top == null || bottom == null) continue;
+        for (const rings of polys) {
+            const geo = prismGeometry(rings, bottom, top);
+            if (!geo) continue;
+            const mesh = new THREE.Mesh(geo, landMaterial);
+            mesh.userData.name = props.name || '';
+            landGroup.add(mesh);
+            registerExag(mesh);
+            count++;
+        }
+    }
+    return count;
+}
+
+// 海床高度索引：供海域侧壁按"海床嵌进海域"分层取界面高程
+function buildHeightIndex() {
+    hIndex = null;
+    if (!terrainMesh) return;
+    const pos = terrainMesh.geometry.attributes.position.array;
+    const cell = 200;
+    const map = new Map();
+    for (let i = 0; i < pos.length; i += 3) {
+        if (pos[i + 1] > 0) continue;
+        const key = Math.floor(pos[i] / cell) + '|' + Math.floor(pos[i + 2] / cell);
+        let list = map.get(key);
+        if (!list) map.set(key, list = []);
+        list.push(i);
+    }
+    hIndex = { cell, map, pos };
+}
+
+// 取最近实测海床高程；超出 400m 视为无实测（返回 0，即该处无底土）
+function sampleSeabedH(x, z) {
+    if (!hIndex) return 0;
+    const { cell, map, pos } = hIndex;
+    const cx = Math.floor(x / cell), cz = Math.floor(z / cell);
+    let best = null, bestD = Infinity;
+    for (let dx = -2; dx <= 2; dx++) {
+        for (let dz = -2; dz <= 2; dz++) {
+            const list = map.get((cx + dx) + '|' + (cz + dz));
+            if (!list) continue;
+            for (const i of list) {
+                const d = (pos[i] - x) * (pos[i] - x) + (pos[i + 2] - z) * (pos[i + 2] - z);
+                if (d < bestD) { bestD = d; best = pos[i + 1]; }
+            }
+        }
+    }
+    if (best == null || bestD > 400 * 400) return 0;
+    return best;
+}
+
+// 海域：一个棱体（顶高→底高），内部按海床界面切分为
+//   海床以上 = 水体（半透明，含水顶面与侧壁）
+//   海床以下 = 底土（不透明，含底土侧壁与海域底面）
+function buildSea(sea) {
+    if (!sea || !Array.isArray(sea.features) || !sea.features.length) return null;
+    const f = sea.features[0];
+    const g = f && f.geometry;
+    if (!g) return null;
+    const polys = g.type === 'Polygon' ? [g.coordinates] : (g.type === 'MultiPolygon' ? g.coordinates : []);
+    const rings = polys[0] || [];
+    if (rings.length < 1) return null;
+    const props = f.properties || {};
+    const top = propNumber(props['顶高']);
+    const bottom = propNumber(props['底高']);
+    if (top == null || bottom == null) return null;
+
+    const contours = rings.map(ring => {
+        const pts = [];
+        for (const p of ring) {
+            const v = toScene(p[0], p[1], 0);
+            const last = pts[pts.length - 1];
+            if (!last || Math.abs(last.x - v.x) > 1e-4 || Math.abs(last.y - v.z) > 1e-4) {
+                pts.push(new THREE.Vector2(v.x, v.z));
+            }
+        }
+        if (pts.length > 1) {
+            const a = pts[0], b = pts[pts.length - 1];
+            if (Math.abs(a.x - b.x) < 1e-4 && Math.abs(a.y - b.y) < 1e-4) pts.pop();
+        }
+        return pts;
+    }).filter(p => p.length >= 3);
+    if (!contours.length) return null;
+    const contour = contours[0], holes = contours.slice(1);
+    let faces;
+    try {
+        faces = THREE.ShapeUtils.triangulateShape(contour, holes);
+    } catch (err) {
+        return null;
+    }
+    if (!faces.length) return null;
+
+    // 三角面下标基于「外轮廓 + 各洞」拼接后的扁平顶点表
+    const verts = contour.concat(...holes);
+
+    // 水体顶面（海面，半透明）
+    const topPos = [];
+    faces.forEach(fa => {
+        [fa[0], fa[2], fa[1]].forEach(k => topPos.push(verts[k].x, top, verts[k].y));
+    });
+    const waterMat = new THREE.MeshStandardMaterial({
+        color: layerStyles.water.color, transparent: true, opacity: layerStyles.water.opacity,
+        roughness: 0.25, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false
+    });
+    const topGeo = new THREE.BufferGeometry();
+    topGeo.setAttribute('position', new THREE.Float32BufferAttribute(topPos, 3));
+    topGeo.computeVertexNormals();
+    waterMesh = new THREE.Mesh(topGeo, waterMat);
+    waterGroup.add(waterMesh);
+
+    // 海域底面（底土，不透明，朝下）
+    subsoilMaterial = new THREE.MeshStandardMaterial({
+        color: subsoilColor(), roughness: 0.96, metalness: 0.0, side: THREE.DoubleSide,
+        transparent: layerStyles.terrain.opacity < 1, opacity: layerStyles.terrain.opacity
+    });
+    const bottomPos = [];
+    faces.forEach(fa => {
+        [fa[0], fa[1], fa[2]].forEach(k => bottomPos.push(verts[k].x, bottom, verts[k].y));
+    });
+    const bottomGeo = new THREE.BufferGeometry();
+    bottomGeo.setAttribute('position', new THREE.Float32BufferAttribute(bottomPos, 3));
+    bottomGeo.computeVertexNormals();
+    const bottomMesh = new THREE.Mesh(bottomGeo, subsoilMaterial);
+    terrainGroup.add(bottomMesh);
+    registerExag(bottomMesh);
+
+    // 侧壁：按海床界面切分为「底土侧壁（不透明）」与「水体侧壁（半透明）」
+    // 界面高程沿环逐点采样海床后做 5 点平滑：随地形起伏，但不至于被 50m 网格抽稀成锯齿
+    const subPos = [], waterPos = [], edgePos = [];
+    for (const ring of [contour, ...holes]) {
+        const hs = smoothRingHeights(
+            ring.map(p => clampHeight(sampleSeabedH(p.x, p.y), top, bottom)), 2
+        );
+        for (let i = 0; i < ring.length; i++) {
+            const a = ring[i], b = ring[(i + 1) % ring.length];
+            const ha = hs[i];
+            const hb = hs[(i + 1) % ring.length];
+            if (ha > bottom + 0.01 || hb > bottom + 0.01) {
+                subPos.push(a.x, bottom, a.y, b.x, bottom, b.y, b.x, hb, b.y);
+                subPos.push(a.x, bottom, a.y, b.x, hb, b.y, a.x, ha, a.y);
+            }
+            if (ha < top - 0.01 || hb < top - 0.01) {
+                waterPos.push(a.x, ha, a.y, b.x, hb, b.y, b.x, top, b.y);
+                waterPos.push(a.x, ha, a.y, b.x, top, b.y, a.x, top, a.y);
+            }
+            // 分层边线：沿界面把每个环（外轮廓 + 岛洞内壁）连成闭合折线
+            edgePos.push(a.x, ha, a.y, b.x, hb, b.y);
+        }
+    }
+    if (subPos.length) {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(subPos, 3));
+        geo.computeVertexNormals();
+        const mesh = new THREE.Mesh(geo, subsoilMaterial);
+        terrainGroup.add(mesh);
+        registerExag(mesh);
+    }
+    if (waterPos.length) {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(waterPos, 3));
+        geo.computeVertexNormals();
+        const mesh = new THREE.Mesh(geo, waterMat);
+        waterGroup.add(mesh);
+    }
+    // 分层边线：水体 / 底土界面处一圈浅色细线，让两层分界清晰（随「海床 · 底土」开关显隐）
+    if (edgePos.length) {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(edgePos, 3));
+        const line = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({
+            color: 0xdfeef6, transparent: true, opacity: 0.9
+        }));
+        terrainGroup.add(line);
+        registerExag(line, true);
+    }
+    return { top, bottom, rings: rings.length };
+}
+
+function clampHeight(h, top, bottom) {
+    return Math.min(top, Math.max(bottom, h));
+}
+
+// 环上高程数组按半径 r 做滑动平均（首尾环绕），抑制逐点采样海床造成的锯齿
+function smoothRingHeights(arr, r) {
+    const n = arr.length;
+    if (n < 2 * r + 1) return arr;
+    const out = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+        let sum = 0;
+        for (let k = -r; k <= r; k++) sum += arr[(i + k + n) % n];
+        out[i] = sum / (2 * r + 1);
+    }
+    return out;
+}
+
+// 底土颜色：海床图层基色的深色版（保持"土层"观感）
+function subsoilColor() {
+    const c = new THREE.Color(layerStyles.terrain.color);
+    const hsl = { h: 0, s: 0, l: 0 };
+    c.getHSL(hsl);
+    return c.setHSL(hsl.h, Math.min(0.9, hsl.s * 1.05 + 0.05), Math.max(0.05, hsl.l * 0.55));
+}
+
 function buildWater(bbox) {
     if (!bbox) return;
     const c1 = toScene(bbox[0], bbox[2], 0);
     const c2 = toScene(bbox[1], bbox[3], 0);
     const w = Math.abs(c2.x - c1.x) * 1.04;
     const d = Math.abs(c2.z - c1.z) * 1.04;
-    // 分段平面用于顶点波浪；局部 z 即世界 y（plane 旋转 -90°X）
-    const geo = new THREE.PlaneGeometry(w, d, 120, 60);
+    // 静态平面海面（无波浪动画），局部 z 即世界 y（plane 旋转 -90°X）
+    const geo = new THREE.PlaneGeometry(w, d);
     const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
         color: layerStyles.water.color, transparent: true, opacity: layerStyles.water.opacity,
         roughness: 0.25, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false
@@ -655,26 +1025,6 @@ function buildWater(bbox) {
     mesh.position.set((c1.x + c2.x) / 2, 0, (c1.z + c2.z) / 2);
     waterGroup.add(mesh);
     waterMesh = mesh;
-    waterBase = geo.attributes.position.array.slice();
-}
-
-// 波浪：多组正弦叠加，缓慢起伏；透明度同步呼吸变化
-function animateWater(t) {
-    if (!waterMesh || !waterGroup.visible) return;
-    const attr = waterMesh.geometry.attributes.position;
-    const arr = attr.array;
-    for (let i = 0; i < arr.length; i += 3) {
-        const x = waterBase[i], y = waterBase[i + 1];
-        arr[i + 2] =
-            1.15 * Math.sin(x * 0.0021 + t * 1.1) +
-            0.75 * Math.sin(y * 0.0034 + t * 0.9) +
-            0.45 * Math.sin((x + y) * 0.0016 - t * 1.5);
-    }
-    attr.needsUpdate = true;
-    waterMesh.geometry.computeVertexNormals();
-    // 呼吸幅度以图层透明度为基准，避免覆盖手动设置
-    const base = layerStyles.water.opacity;
-    waterMesh.material.opacity = Math.max(0.02, Math.min(1, base + 0.06 * Math.sin(t * 0.6)));
 }
 
 function computeBounds(seabed) {
@@ -687,9 +1037,11 @@ function computeBounds(seabed) {
     bridgeCenter.copy(center);
 }
 
-function fillSummary(seabed, stats) {
+function fillSummary(seabed, stats, landCount, seaInfo) {
     const rows = [
         ['桥梁实体', stats.total + '（拉伸体 ' + stats.polygon + ' / 圆柱 ' + stats.cylinder + ' / 线 ' + stats.polyline + '）'],
+        ['陆域棱体', landCount ? landCount + ' 块（不透明）' : '未加载'],
+        ['海域棱体', seaInfo ? ('顶高 ' + seaInfo.top + ' m / 底高 ' + seaInfo.bottom + ' m，' + seaInfo.rings + ' 环') : '未加载'],
         ['地形顶点', seabed ? seabed.positions.length.toLocaleString() : '未加载'],
         ['地形三角面', seabed ? seabed.indices.length.toLocaleString() : '—'],
         ['地形网格', seabed && seabed.meta ? (seabed.meta.spacingM || 50) + ' m' : '—'],
@@ -741,7 +1093,11 @@ function eachLayerMaterial(group, cb) {
 function applyLayerColor(name) {
     const s = layerStyles[name];
     if (!s) return;
-    if (name === 'terrain') { applyTerrainColor(); return; }
+    if (name === 'terrain') {
+        applyTerrainColor();
+        if (subsoilMaterial) subsoilMaterial.color.copy(subsoilColor());
+        return;
+    }
     eachLayerMaterial(s.group, m => { if (m.color) m.color.set(s.color); });
 }
 
@@ -749,17 +1105,18 @@ function applyLayerOpacity(name) {
     const s = layerStyles[name];
     if (!s) return;
     if (name === 'terrain') {
-        if (!terrainMesh) return;
-        const mat = terrainMesh.material;
-        mat.opacity = s.opacity;
-        mat.transparent = s.opacity < 1;
-        mat.needsUpdate = true;
+        [terrainMesh && terrainMesh.material, subsoilMaterial].forEach(mat => {
+            if (!mat) return;
+            mat.opacity = s.opacity;
+            mat.transparent = s.opacity < 1;
+            mat.needsUpdate = true;
+        });
         return;
     }
     const isWater = name === 'water';
     eachLayerMaterial(s.group, m => {
         m.opacity = s.opacity;
-        // 海面始终保持透明材质（波浪呼吸会持续改 opacity）
+        // 海面始终保持透明材质（水体半透明观感）
         m.transparent = isWater || s.opacity < 1;
         m.needsUpdate = true;
     });
@@ -795,7 +1152,7 @@ document.getElementById('fileInput').addEventListener('change', async ev => {
             const type = detectType(f.name, obj);
             if (!type) { skipped.push(f.name); continue; }
             datasets[type] = obj;
-            imported.push({ seabed: '地形', czml: '桥梁', coast: '岸线' }[type]);
+            imported.push({ seabed: '地形', trench: '开挖剖切', czml: '桥梁', coast: '岸线', land: '陆域', sea: '海域' }[type]);
         } catch (err) {
             console.warn('文件解析失败：' + f.name, err);
             skipped.push(f.name);
@@ -821,23 +1178,48 @@ async function readLocalFile(file) {
 
 function detectType(name, obj) {
     if (/\.czml(\.gz)?$/i.test(name) || Array.isArray(obj)) return 'czml';
-    if (obj && Array.isArray(obj.positions) && Array.isArray(obj.indices)) return 'seabed';
-    if (obj && obj.type === 'FeatureCollection') return 'coast';
+    if (obj && Array.isArray(obj.positions) && Array.isArray(obj.indices)) {
+        const trench = (obj.meta && obj.meta.trench === true) || /trench/i.test(name);
+        return trench ? 'trench' : 'seabed';
+    }
+    if (obj && obj.type === 'FeatureCollection') {
+        const feats = obj.features || [];
+        // 带 顶高/底高 的面要素 → 陆域 / 海域棱体；线要素 → 岸线
+        const hasHeight = feats.some(f => f && f.properties && f.properties['顶高'] != null && f.properties['底高'] != null);
+        if (hasHeight) {
+            const isSea = feats.some(f => f && f.properties && /海域/.test(String(f.properties.name || '')));
+            return isSea ? 'sea' : 'land';
+        }
+        return 'coast';
+    }
     return null;
 }
 document.getElementById('btnPanel').addEventListener('click', () => dom.controlPanel.classList.toggle('collapsed'));
 document.querySelectorAll('[data-view]').forEach(btn => btn.addEventListener('click', () => setView(btn.dataset.view)));
-document.querySelectorAll('[data-exag]').forEach(btn => btn.addEventListener('click', () => {
-    document.querySelectorAll('[data-exag]').forEach(b => b.classList.toggle('active', b === btn));
-    exag = parseFloat(btn.dataset.exag);
+// 高程夸张滑条：1~10× 连续可调，实时更新数值与水下地形
+const exagSlider = document.getElementById('exagSlider');
+const exagVal = document.getElementById('exagVal');
+if (exagSlider) exagSlider.addEventListener('input', () => {
+    exag = parseFloat(exagSlider.value);
+    if (exagVal) exagVal.textContent = exag + '×';
     applyVerticalExaggeration();
-}));
+});
 const layerMap = [
-    ['layerTerrain', terrainGroup], ['layerBridge', bridgeGroup],
+    ['layerLand', landGroup], ['layerTerrain', terrainGroup], ['layerBridge', bridgeGroup],
     ['layerCoast', coastGroup], ['layerWater', waterGroup]
 ];
 layerMap.forEach(([id, group]) => {
     document.getElementById(id).addEventListener('change', ev => { group.visible = ev.target.checked; });
+});
+// 开挖剖切：切换海床高程（廊道下挖至 -40m，露出沉管）
+document.getElementById('layerTrench').addEventListener('change', ev => {
+    const want = ev.target.checked;
+    if (want && !terrainHTrench) {
+        ev.target.checked = false;
+        toast('未加载开挖剖切数据（seabed_trench.json.gz），请点“导入数据”');
+        return;
+    }
+    setTrench(want);
 });
 document.getElementById('layerLabels').addEventListener('change', ev => {
     labels.forEach(l => { l.el.style.display = ev.target.checked ? '' : 'none'; });
@@ -845,6 +1227,7 @@ document.getElementById('layerLabels').addEventListener('change', ev => {
 
 // 图层颜色 / 透明度
 const layerUi = [
+    ['land', 'colorLand', 'opacityLand', 'opacityLandVal'],
     ['terrain', 'colorTerrain', 'opacityTerrain', 'opacityTerrainVal'],
     ['bridge', 'colorBridge', 'opacityBridge', 'opacityBridgeVal'],
     ['coast', 'colorCoast', 'opacityCoast', 'opacityCoastVal'],
@@ -921,7 +1304,6 @@ function updateLabels() {
 function animate() {
     requestAnimationFrame(animate);
     controls.update();
-    animateWater(performance.now() * 0.001);
     updateLabels();
     renderer.render(scene, camera);
 }
