@@ -176,6 +176,10 @@
         editorState.source = source;
         editorState.originalFileInfo = layerItem.fileInfo;
 
+        // 进入编辑态：关闭要素信息弹窗/悬浮提示，避免点击/悬浮被信息提取占用
+        if (typeof window.closePopup === 'function') window.closePopup();
+        if (typeof window.hideHoverTooltip === 'function') window.hideHoverTooltip();
+
         // === schema: 优先用已保存的，没有就自动推断 ===
         if (layerItem.schema && layerItem.schema.fields && layerItem.schema.fields.length > 0) {
             editorState.schema = layerItem.schema;

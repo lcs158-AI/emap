@@ -222,6 +222,17 @@ function addGeoJsonLayer(geoJson, name, config) {
 }
 
 
+// 本地图层编辑期间，要素信息提取（悬浮提示/点击弹窗）让位给选择交互
+function isLocalLayerEditing() {
+    return !!(window.layerEditor && typeof window.layerEditor.isEditing === 'function' && window.layerEditor.isEditing());
+}
+
+function hideHoverTooltip() {
+    if (!tooltip) return;
+    tooltip.setPosition(undefined);
+    tooltip.getElement().style.display = 'none';
+}
+
 // ----- 悬浮提示 -----
 let tooltip = null;
 if (!isTouchDevice) {
@@ -233,6 +244,7 @@ if (!isTouchDevice) {
     tooltip.getElement().style.display = 'none';
     map.on('pointermove', function (evt) {
         if (measureActive || footprintGenActive) return;
+        if (isLocalLayerEditing()) { hideHoverTooltip(); return; }
         const pixel = map.getEventPixel(evt.originalEvent);
         const feature = map.forEachFeatureAtPixel(pixel, f => f);
         if (feature) {
@@ -9023,7 +9035,7 @@ function initCitySearch() {
     });
     
     map.on('click', (evt) => {
-        if (measureActive || drawMode) {
+        if (measureActive || drawMode || isLocalLayerEditing()) {
             return;
         }
         
